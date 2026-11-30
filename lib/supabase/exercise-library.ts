@@ -184,3 +184,51 @@ export async function setExerciseLibraryStatus(
   devWarn("setExerciseLibraryStatus", error);
   return !error;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * FICHES MUSCULAIRES — lecture minimale pour le bilan de séance (B4)
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+export interface FicheMusculaireLue {
+  muscleGroup: string;
+  secondaryMuscles: string[];
+}
+
+/**
+ * Lit les seuls muscles (principal, secondaires) des fiches demandées.
+ *
+ * ⚠️ AUCUN NOUVEL ACCÈS : la RLS existante s'applique telle quelle. Pour un
+ * élève, `exercise_library_select_active` ne laisse voir que les fiches
+ * ACTIVES ; une fiche archivée ou invisible n'est simplement pas rendue, et
+ * le bilan la traite comme absente (non localisée) — jamais devinée.
+ *
+ * Contrairement aux autres lectures de ce fichier, l'erreur est RENDUE : un
+ * bilan musculaire calculé sur une lecture échouée afficherait des
+ * silhouettes grises comme si la séance n'avait sollicité aucun muscle.
+ *
+ * Volume : quelques dizaines d'identifiants au plus (une séance) — lus par
+ * lots de 50 pour rester loin du plafond d'URL de `.in()` mesuré ailleurs
+ * (lib/supabase/workout-feedback.ts).
+ */
+export async function lireFichesMusculaires(
+  supabase: TypedSupabaseClient,
+  ids: readonly string[],
+): Promise<{ fiches: Map<string, FicheMusculaireLue>; erreur: string | null }> {
+  const fiches = new Map<string, FicheMusculaireLue>();
+  const uniques = [...new Set(ids.filter(Boolean))];
+  for (let depart = 0; depart < uniques.length; depart += 50) {
+    const lot = uniques.slice(depart, depart + 50);
+    const { data, error } = await supabase.from("exercise_library").select("id, muscle_group, secondary_muscles").in("id", lot);
+    if (error) {
+      devWarn("lireFichesMusculaires", error);
+      return { fiches, erreur: error.message || "Lecture des fiches impossible" };
+    }
+    for (const ligne of data ?? []) {
+      fiches.set(ligne.id, {
+        muscleGroup: ligne.muscle_group ?? "",
+        secondaryMuscles: asStringList(ligne.secondary_muscles),
+      });
+    }
+  }
+  return { fiches, erreur: null };
+}

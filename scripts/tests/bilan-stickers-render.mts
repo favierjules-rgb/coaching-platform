@@ -1,0 +1,605 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { build } from "esbuild";
+import type { Browser, Page } from "playwright-core";
+
+import { construireBilanMusculaire, type ContexteMusculaire } from "../../lib/bilan-muscles";
+import {
+  HAUTEUR_STICKER,
+  LARGEUR_STICKER,
+  construireModeleSticker,
+  type ModeleSticker,
+  type TypeSticker,
+} from "../../lib/bilan-stickers/modele";
+import { BACK_ZONES, FRONT_ZONES } from "../../lib/muscle-overlays";
+import { construireBilanFinSeance } from "../../lib/session-completion";
+import type { AdminExerciseFeedbackEntry, AdminStudentFeedback } from "../../types";
+
+/**
+ * B3 — LES DEUX STICKERS, RENDUS POUR DE VRAI DANS CHROMIUM.
+ *
+ * CE QUE CETTE SUITE PROUVE
+ *   Le vrai code de rendu (`lib/bilan-stickers/rendu.ts`, empaqueté par
+ *   esbuild, déjà dépendance du projet) tourne dans Chromium, sur les vrais
+ *   assets de `public/`, avec un modèle calculé par le VRAI moteur B2. Le PNG
+ *   produit par `canvas.toBlob` est ensuite :
+ *     - relu octet par octet dans Node (en-tête PNG : 1080 × 1920, RGBA 8 bits) ;
+ *     - redécodé par le navigateur (createImageBitmap) pour lire ses pixels :
+ *       alpha nul hors de la carte, carte translucide, orange là où un muscle
+ *       est sollicité et seulement là.
+ *   Les aperçus sont écrits dans un dossier de contrôle pour être REGARDÉS.
+ *
+ * CE QU'ELLE NE PEUT PAS PROUVER
+ *   - le rendu dans Safari iOS (WebKit) et le partage natif vers Instagram ;
+ *   - que la composition est belle : ça se regarde, dans les aperçus.
+ *
+ * PRÉREQUIS (sinon : « NON EXÉCUTÉ », rien de vérifié)
+ *   - un Chromium (CHROMIUM_PATH ou emplacements usuels) ;
+ *   - les fichiers TTF de Barlow Condensed (500-800) et DM Sans (400-700) dans
+ *     SETH_POLICES_DIR (défaut /tmp/polices) — l'app les reçoit de next/font,
+ *     qui ne les place pas dans le dépôt.
+ */
+
+const RACINE = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const SORTIE = process.env.SETH_APERCUS_DIR ?? "/tmp/b3/apercus";
+const POLICES = process.env.SETH_POLICES_DIR ?? "/tmp/polices";
+
+const CANDIDATS = [
+  process.env.CHROMIUM_PATH,
+  "/opt/pw-browsers/chromium",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/usr/bin/google-chrome",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+].filter((c): c is string => Boolean(c));
+const executable = CANDIDATS.find((c) => existsSync(c) && statSync(c).isFile()) ?? null;
+if (!executable) {
+  console.log("NON EXÉCUTÉ — aucun Chromium trouvé (pose CHROMIUM_PATH). Rien n'a été vérifié.");
+  process.exit(0);
+}
+const FICHIERS_POLICES = {
+  "titre-700": "BarlowCondensed-700.ttf",
+  "titre-800": "BarlowCondensed-800.ttf",
+  "texte-500": "DMSans-500.ttf",
+  "texte-700": "DMSans-700.ttf",
+} as const;
+if (!Object.values(FICHIERS_POLICES).every((f) => existsSync(join(POLICES, f)))) {
+  console.log(`NON EXÉCUTÉ — polices absentes de ${POLICES}. Rien n'a été vérifié.`);
+  process.exit(0);
+}
+mkdirSync(SORTIE, { recursive: true });
+
+let réussis = 0;
+let échecs = 0;
+async function test(nom: string, fn: () => Promise<void>) {
+  try {
+    await fn();
+    réussis += 1;
+    console.log(`ok - ${nom}`);
+  } catch (erreur) {
+    échecs += 1;
+    console.error(`ÉCHEC - ${nom}`);
+    console.error(erreur);
+  }
+}
+
+/* ═══ Un bilan réel, calculé par le moteur B2 ═══ */
+
+let n = 0;
+const serie = (exerciseId: string, exerciseName: string, loadUsed: string, repsDone: string): AdminExerciseFeedbackEntry => ({
+  exerciseId,
+  exerciseName,
+  setNumber: (n += 1),
+  loadUsed,
+  repsDone,
+  rpe: null,
+  comment: "",
+});
+const trois = (id: string, nom: string, charge: string, reps: string) => [1, 2, 3].map(() => serie(id, nom, charge, reps));
+
+const ENTREES = [
+  ...trois("ex-dc", "Développé couché", "80 kg", "10"),
+  ...trois("ex-squat", "Squat", "100 kg", "6"),
+  ...trois("ex-rowing", "Rowing barre", "70 kg", "10"),
+];
+const CONTEXTE: ContexteMusculaire = {
+  exercicesSeance: [
+    { id: "ex-dc", name: "Développé couché", libraryExerciseId: "lib-dc" },
+    { id: "ex-squat", name: "Squat", libraryExerciseId: "lib-squat" },
+    { id: "ex-rowing", name: "Rowing barre", libraryExerciseId: "lib-rowing" },
+  ],
+  fiches: new Map([
+    ["lib-dc", { muscleGroup: "pectoraux", secondaryMuscles: ["triceps", "épaules"] }],
+    ["lib-squat", { muscleGroup: "quadriceps", secondaryMuscles: ["fessiers"] }],
+    ["lib-rowing", { muscleGroup: "dos", secondaryMuscles: ["biceps"] }],
+  ]),
+};
+const RETOUR = {
+  id: "r1",
+  studentId: "e1",
+  type: "entrainement",
+  sessionId: "s1",
+  refLabel: "Séance",
+  date: "2026-11-30",
+  completed: true,
+  rpe: null,
+  pain: "",
+  comment: "",
+  exerciseEntries: ENTREES,
+  status: "a-traiter",
+  coachReply: "",
+  createdAt: "",
+  updatedAt: "",
+  durationMinutes: 68,
+} as unknown as AdminStudentFeedback;
+
+const BILAN = construireBilanFinSeance({ feedback: RETOUR, historique: [] });
+const MUSCLES = construireBilanMusculaire(ENTREES, CONTEXTE);
+const MODELE = construireModeleSticker({ nomSeance: "Full body force — semaine 3", bilan: BILAN, muscles: MUSCLES });
+
+/* ═══ Empaquetage du vrai code de rendu ═══ */
+
+const paquet = await build({
+  stdin: {
+    contents: `
+      import { genererSticker } from "@/lib/bilan-stickers/rendu";
+      window.SethStickers = { genererSticker };
+    `,
+    resolveDir: RACINE,
+    loader: "ts",
+  },
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "es2022",
+  write: false,
+  absWorkingDir: RACINE,
+  tsconfig: join(RACINE, "tsconfig.json"),
+  logLevel: "silent",
+});
+const CODE = paquet.outputFiles[0].text;
+
+const HOTE = "http://seth.test";
+const POLICES_CSS = (Object.entries(FICHIERS_POLICES) as [string, string][])
+  .map(([cle, fichier]) => {
+    const [role, graisse] = cle.split("-");
+    return `@font-face{font-family:"${role === "titre" ? "SethTitre" : "SethTexte"}";font-weight:${graisse};src:url("/polices/${fichier}") format("truetype");}`;
+  })
+  .join("");
+const RESSOURCES = { polices: { titre: "'SethTitre', sans-serif", texte: "'SethTexte', sans-serif" } };
+
+const TYPES_MIME: Record<string, string> = { webp: "image/webp", svg: "image/svg+xml", ttf: "font/ttf", js: "text/javascript" };
+
+async function preparer(page: Page) {
+  // tsx compile les fonctions nommées passées à page.evaluate avec un appel à
+  // `__name` (conservation des noms) : on le fournit, neutre, à la page.
+  await page.addInitScript(() => {
+    (globalThis as unknown as { __name: <T>(f: T) => T }).__name = (f) => f;
+  });
+  await page.route(`${HOTE}/**`, async (route) => {
+    const chemin = new URL(route.request().url()).pathname;
+    if (chemin === "/") {
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html><head><style>${POLICES_CSS}</style></head><body><script src="/paquet.js"></script></body></html>`,
+      });
+    }
+    if (chemin === "/paquet.js") return route.fulfill({ contentType: "text/javascript", body: CODE });
+    const fichier = chemin.startsWith("/polices/") ? join(POLICES, chemin.slice(9)) : join(RACINE, "public", chemin);
+    if (!existsSync(fichier)) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({ contentType: TYPES_MIME[fichier.split(".").pop() ?? ""] ?? "application/octet-stream", body: readFileSync(fichier) });
+  });
+  await page.goto(`${HOTE}/`);
+}
+
+interface Rendu {
+  octets: Buffer;
+  rapport: {
+    carte: { x: number; y: number; l: number; h: number };
+    textes: { role: string; texte: string; taille: number; x: number; y: number; l: number; h: number }[];
+    logo: { x: number; y: number; l: number; h: number };
+    illustration: { cle: string; x: number; y: number; l: number; h: number } | null;
+    figures: { vue: string; x: number; y: number; l: number; h: number; zonesColorees: string[] }[];
+    polices: { titre: boolean; texte: boolean };
+  };
+}
+
+async function rendre(page: Page, type: TypeSticker, modele: ModeleSticker): Promise<Rendu> {
+  const resultat = await page.evaluate(
+    async ({ type, modele, ressources }) => {
+      type Generateur = (t: string, m: unknown, r: unknown) => Promise<{ blob: Blob; rapport: unknown }>;
+      const { blob, rapport } = await (window as unknown as { SethStickers: { genererSticker: Generateur } }).SethStickers.genererSticker(
+        type,
+        modele,
+        ressources,
+      );
+      const octets = new Uint8Array(await blob.arrayBuffer());
+      let binaire = "";
+      for (let i = 0; i < octets.length; i += 1) binaire += String.fromCharCode(octets[i]);
+      return { base64: btoa(binaire), rapport };
+    },
+    { type, modele, ressources: RESSOURCES },
+  );
+  return { octets: Buffer.from(resultat.base64, "base64"), rapport: resultat.rapport as Rendu["rapport"] };
+}
+
+/** Relit le PNG dans le navigateur et rend les pixels demandés [r, g, b, a]. */
+async function pixels(page: Page, png: Buffer, points: readonly (readonly [number, number])[]): Promise<number[][]> {
+  return page.evaluate(
+    async ({ base64, points }) => {
+      const octets = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([octets], { type: "image/png" }), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+      const c = document.createElement("canvas");
+      c.width = image.width;
+      c.height = image.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true })!;
+      ctx.drawImage(image, 0, 0);
+      const d = ctx.getImageData(0, 0, c.width, c.height).data;
+      return points.map(([x, y]) => {
+        const i = (Math.round(y) * c.width + Math.round(x)) * 4;
+        return [d[i], d[i + 1], d[i + 2], d[i + 3]];
+      });
+    },
+    { base64: png.toString("base64"), points },
+  );
+}
+
+/** Statistiques sur une région : nombre de pixels transparents / orange / opaques. */
+async function region(page: Page, png: Buffer, r: { x: number; y: number; l: number; h: number }) {
+  return page.evaluate(
+    async ({ base64, r }) => {
+      const octets = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([octets], { type: "image/png" }), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+      const c = document.createElement("canvas");
+      c.width = image.width;
+      c.height = image.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true })!;
+      ctx.drawImage(image, 0, 0);
+      const d = ctx.getImageData(Math.round(r.x), Math.round(r.y), Math.max(1, Math.round(r.l)), Math.max(1, Math.round(r.h))).data;
+      let total = 0;
+      let transparents = 0;
+      let orange = 0;
+      let blancs = 0;
+      let alphaMax = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        total += 1;
+        const [rr, gg, bb, aa] = [d[i], d[i + 1], d[i + 2], d[i + 3]];
+        alphaMax = Math.max(alphaMax, aa);
+        if (aa === 0) transparents += 1;
+        if (aa > 200 && rr > 180 && rr - bb > 120 && gg > 40 && gg < 170) orange += 1;
+        if (aa > 200 && rr > 230 && gg > 230 && bb > 230) blancs += 1;
+      }
+      return { total, transparents, orange, blancs, alphaMax };
+    },
+    { base64: png.toString("base64"), r },
+  );
+}
+
+/** En-tête PNG lu dans Node : signature, IHDR, dimensions, profondeur, type de couleur. */
+function lireIhdr(png: Buffer) {
+  assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], "signature PNG");
+  assert.equal(png.subarray(12, 16).toString("ascii"), "IHDR");
+  return { largeur: png.readUInt32BE(16), hauteur: png.readUInt32BE(20), profondeur: png[24], typeCouleur: png[25] };
+}
+
+/** Un point INTÉRIEUR d'une zone : le centre de la boîte de ses contours, s'il est dedans, sinon le plus proche. */
+async function pointInterieur(page: Page, paths: string[]): Promise<[number, number]> {
+  return page.evaluate((paths) => {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    const p2 = paths.map((d) => new Path2D(d));
+    const nombres = paths.join(" ").match(/-?\d+(\.\d+)?/g)!.map(Number);
+    // Recherche en grille fine dans une boîte large ; on garde le point le plus « profond ».
+    let meilleur: [number, number] = [0, 0];
+    let profondeur = -1;
+    const max = Math.max(...nombres.filter((v) => v > 0 && v < 1000));
+    for (let y = 0; y < Math.min(960, max + 1); y += 3) {
+      for (let x = 0; x < 420; x += 3) {
+        if (!p2.some((p) => ctx.isPointInPath(p, x, y))) continue;
+        let r = 0;
+        while (r < 40 && [[r, 0], [-r, 0], [0, r], [0, -r]].every(([dx, dy]) => p2.some((p) => ctx.isPointInPath(p, x + dx, y + dy)))) r += 1;
+        if (r > profondeur) {
+          profondeur = r;
+          meilleur = [x, y];
+        }
+      }
+    }
+    return meilleur;
+  }, paths);
+}
+
+/** Aucun texte n'en recouvre un autre (boîtes consignées par le rendu). */
+function sansChevauchement(textes: Rendu["rapport"]["textes"]) {
+  for (let i = 0; i < textes.length; i += 1) {
+    for (let j = i + 1; j < textes.length; j += 1) {
+      const a = textes[i];
+      const b = textes[j];
+      const disjoints = a.x + a.l <= b.x || b.x + b.l <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+      assert.ok(disjoints, `« ${a.texte} » chevauche « ${b.texte} »`);
+    }
+  }
+}
+
+const { chromium } = await import("playwright-core");
+const navigateur: Browser = await chromium.launch({ executablePath: executable, headless: true });
+const page = await navigateur.newPage({ viewport: { width: 1200, height: 900 } });
+await preparer(page);
+
+const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+const rendus: Partial<Record<TypeSticker, Rendu>> = {};
+
+/* ═══ Les deux PNG ═══ */
+
+for (const type of ["tonnage", "anatomie"] as const) {
+  await test(`P1-${type}. PNG réel : 1080 × 1920, RGBA 8 bits`, async () => {
+    const rendu = await rendre(page, type, MODELE);
+    rendus[type] = rendu;
+    writeFileSync(join(SORTIE, `sticker-${type}.png`), rendu.octets);
+    const ihdr = lireIhdr(rendu.octets);
+    assert.deepEqual(ihdr, { largeur: LARGEUR_STICKER, hauteur: HAUTEUR_STICKER, profondeur: 8, typeCouleur: 6 });
+  });
+
+  await test(`P2-${type}. tout ce qui est HORS de la carte est transparent (alpha = 0)`, async () => {
+    const { octets, rapport } = rendus[type]!;
+    const c = rapport.carte;
+    const coins = await pixels(page, octets, [
+      [0, 0],
+      [LARGEUR_STICKER - 1, 0],
+      [0, HAUTEUR_STICKER - 1],
+      [LARGEUR_STICKER - 1, HAUTEUR_STICKER - 1],
+    ]);
+    for (const p of coins) assert.equal(p[3], 0, `coin ${p}`);
+    // Les quatre bandes extérieures, entièrement : pas un seul pixel opaque.
+    for (const bande of [
+      { x: 0, y: 0, l: LARGEUR_STICKER, h: c.y - 2 },
+      { x: 0, y: c.y + c.h + 2, l: LARGEUR_STICKER, h: HAUTEUR_STICKER - (c.y + c.h + 2) },
+      { x: 0, y: c.y, l: c.x - 2, h: c.h },
+      { x: c.x + c.l + 2, y: c.y, l: LARGEUR_STICKER - (c.x + c.l + 2), h: c.h },
+    ]) {
+      const r = await region(page, octets, bande);
+      assert.equal(r.transparents, r.total, `bande ${JSON.stringify(bande)} : ${r.total - r.transparents} pixels non transparents`);
+    }
+    // Les coins ARRONDIS de la carte eux-mêmes sont transparents : aucun rectangle autour.
+    const [coinArrondi] = await pixels(page, octets, [[c.x + 4, c.y + 4]]);
+    assert.equal(coinArrondi[3], 0, "coin arrondi de la carte");
+  });
+
+  await test(`P3-${type}. la carte est un noir SEMI-transparent`, async () => {
+    const { octets, rapport } = rendus[type]!;
+    const c = rapport.carte;
+    // Dans la marge intérieure gauche, à mi-hauteur : ni texte, ni image.
+    const [p] = await pixels(page, octets, [[c.x + 24, c.y + c.h / 2]]);
+    assert.ok(p[3] >= 140 && p[3] <= 180, `alpha de carte ${p[3]} (attendu ≈ 158)`);
+    assert.ok(p[0] < 20 && p[1] < 20 && p[2] < 20, `couleur de carte ${p}`);
+  });
+
+  await test(`P4-${type}. polices réellement chargées, textes DANS la carte`, async () => {
+    const { rapport } = rendus[type]!;
+    assert.deepEqual(rapport.polices, { titre: true, texte: true });
+    const c = rapport.carte;
+    for (const t of rapport.textes) {
+      assert.ok(t.x >= c.x + 64 - 0.5 && t.x + t.l <= c.x + c.l - 64 + 0.5, `« ${t.texte} » déborde horizontalement`);
+      assert.ok(t.y >= c.y + 64 - 0.5 && t.y + t.h <= c.y + c.h - 64 + 0.5, `« ${t.texte} » déborde verticalement`);
+    }
+    assert.ok(rapport.logo.x >= c.x + 64 && rapport.logo.y >= c.y + 64);
+    sansChevauchement(rapport.textes);
+  });
+}
+
+await test("T1. tonnage : nom, chiffre, durée et deux muscles dominants affichés", async () => {
+  const { rapport } = rendus.tonnage!;
+  const roles = Object.fromEntries(rapport.textes.map((t) => [t.role, t.texte]));
+  assert.equal(roles["nom-seance"], "FULL BODY FORCE — SEMAINE 3");
+  assert.equal(roles.tonnage, MODELE.tonnage);
+  assert.equal(roles["stat-valeur-0"], MODELE.duree);
+  assert.equal(roles["stat-valeur-1"], MODELE.dominants.join(" · "));
+  assert.equal(MODELE.dominants.length, 2);
+});
+
+await test("T2. sous 300 kg : illustration NEUTRE, « Soulevé pendant la séance » seul", async () => {
+  const modele = construireModeleSticker({ nomSeance: "Mobilité", bilan: { ...BILAN, tonnageKg: 250 }, muscles: MUSCLES });
+  assert.equal(modele.equivalence, null);
+  const { rapport, octets } = await rendre(page, "tonnage", modele);
+  writeFileSync(join(SORTIE, "equivalence-00-aucune-250-kg.png"), octets);
+  assert.equal(rapport.illustration?.cle, "neutre");
+  assert.ok(!rapport.textes.some((t) => t.role === "equivalence"));
+  assert.equal(rapport.textes.find((t) => t.role === "legende-tonnage")?.texte, "SOULEVÉ PENDANT LA SÉANCE");
+  const r = await region(page, octets, rapport.illustration!);
+  assert.ok(r.blancs > 5000 && r.orange > 1000, `illustration réellement dessinée (${r.blancs} blancs, ${r.orange} orange)`);
+});
+
+/** Rend un tonnage et vérifie l'illustration, sa place et la phrase sous le chiffre. */
+async function verifierEquivalence(nomFichier: string, tonnageKg: number, cle: string, phrase: string) {
+  const modele = construireModeleSticker({ nomSeance: "Jambes lourdes", bilan: { ...BILAN, tonnageKg }, muscles: MUSCLES });
+  assert.equal(modele.equivalence?.illustration, cle);
+  const { octets, rapport } = await rendre(page, "tonnage", modele);
+  writeFileSync(join(SORTIE, nomFichier), octets);
+  const ill = rapport.illustration!;
+  const c = rapport.carte;
+  assert.equal(ill.cle, cle);
+  assert.ok(ill.x >= c.x + 64 && ill.x + ill.l <= c.x + c.l - 64 && ill.y > c.y && ill.y + ill.h < c.y + c.h);
+  const r = await region(page, octets, ill);
+  assert.ok(r.blancs > 1500 && r.orange > 200, `${cle} : ${r.blancs} blancs, ${r.orange} orange`);
+  const eq = rapport.textes.find((t) => t.role === "equivalence")!;
+  assert.equal(eq.texte, phrase);
+  const legende = rapport.textes.find((t) => t.role === "legende-tonnage")!;
+  assert.ok(eq.y >= legende.y + legende.h, "la phrase vient APRÈS « Soulevé pendant la séance »");
+  sansChevauchement(rapport.textes);
+}
+
+await test("T3. les 11 paliers, rendus pour de vrai, chacun à un tonnage réaliste", async () => {
+  const cas: [number, string, string][] = [
+    [340, "piano", "L'équivalent d'un piano à queue"],
+    [1_250, "girafe", "L'équivalent d'une girafe adulte"],
+    [1_540, "voiture", "L'équivalent d'une voiture familiale"],
+    [3_400, "hippopotame", "L'équivalent de 2 hippopotames"],
+    [6_300, "elephant", "L'équivalent d'un éléphant d'Afrique"],
+    [17_300, "t-rex", "L'équivalent de 2 T-Rex"],
+    [19_800, "camion", "L'équivalent d'un camion en prise de masse"],
+    [26_000, "maison", "L'équivalent de la maison du coach"],
+    [86_000, "avion", "L'équivalent de 2 Airbus A320"],
+    [151_000, "terre", "Plus lourd qu'une baleine bleue"],
+    [150_000, "baleine", "L'équivalent d'une baleine bleue"],
+  ];
+  for (const [i, [kg, cle, phrase]] of cas.entries()) {
+    await verifierEquivalence(`equivalence-${String(i + 1).padStart(2, "0")}-${cle}.png`, kg, cle, phrase);
+  }
+});
+
+await test("T4. nom de séance très long : réduit puis tronqué « … », jamais débordant", async () => {
+  const modele = { ...MODELE, nomSeance: "Séance haut du corps hypertrophie avec superséries et travail excentrique lent semaine 12" };
+  const { rapport } = await rendre(page, "tonnage", modele);
+  const nom = rapport.textes.find((t) => t.role === "nom-seance")!;
+  assert.equal(nom.taille, 48);
+  assert.ok(nom.texte.endsWith("…"));
+  assert.ok(nom.x + nom.l <= rapport.carte.x + rapport.carte.l - 64 + 0.5);
+});
+
+await test("T5. tonnage non chiffrable : aucune valeur inventée", async () => {
+  const modele = { ...MODELE, tonnage: null, tonnageKg: null };
+  const { rapport, octets } = await rendre(page, "tonnage", modele);
+  writeFileSync(join(SORTIE, "controle-tonnage-non-chiffrable.png"), octets);
+  assert.equal(rapport.textes.find((t) => t.role === "tonnage")?.texte, "Tonnage non chiffrable");
+  assert.ok(!rapport.textes.some((t) => /\d+ ?(kg|t)\b/.test(t.texte)));
+});
+
+/* ═══ Anatomie ═══ */
+
+const ZONES_ATTENDUES = new Set(MODELE.zonesSollicitees);
+
+await test("A1. seules les zones localisées par B2 sont colorées, vue par vue", async () => {
+  const { rapport } = rendus.anatomie!;
+  const attendu = (zones: typeof FRONT_ZONES) => [...new Set(zones.filter((z) => ZONES_ATTENDUES.has(z.zone)).map((z) => z.zone))].sort();
+  assert.deepEqual([...rapport.figures[0].zonesColorees].sort(), attendu(FRONT_ZONES));
+  assert.deepEqual([...rapport.figures[1].zonesColorees].sort(), attendu(BACK_ZONES));
+  assert.ok(ZONES_ATTENDUES.has("pectoraux") && !ZONES_ATTENDUES.has("mollets"));
+});
+
+async function couleurDeZone(rendu: Rendu, vue: 0 | 1, zone: string) {
+  const zones = vue === 0 ? FRONT_ZONES : BACK_ZONES;
+  const tailleSource = vue === 0 ? { l: 396, h: 956 } : { l: 410, h: 958 };
+  const paths = zones.filter((z) => z.zone === zone).flatMap((z) => z.paths);
+  const [sx, sy] = await pointInterieur(page, paths);
+  const f = rendu.rapport.figures[vue];
+  const [p] = await pixels(page, rendu.octets, [[f.x + (sx * f.l) / tailleSource.l, f.y + (sy * f.h) / tailleSource.h]]);
+  return p;
+}
+const estOrange = (p: number[]) => p[3] > 200 && p[0] - p[2] > 90 && p[0] > p[1];
+const estGris = (p: number[]) => p[3] > 200 && Math.abs(p[0] - p[1]) <= 10 && Math.abs(p[1] - p[2]) <= 10;
+
+await test("A2. pixel : pectoraux (sollicités) en ORANGE, mollets (non sollicités) en GRIS", async () => {
+  const rendu = rendus.anatomie!;
+  const pecs = await couleurDeZone(rendu, 0, "pectoraux");
+  assert.ok(estOrange(pecs), `pectoraux ${pecs}`);
+  const dos = await couleurDeZone(rendu, 1, "dos");
+  assert.ok(estOrange(dos), `dos ${dos}`);
+  const mollets = await couleurDeZone(rendu, 1, "mollets");
+  assert.ok(estGris(mollets), `mollets ${mollets}`);
+  const abdos = await couleurDeZone(rendu, 0, "abdos");
+  assert.ok(estGris(abdos), `abdos ${abdos}`);
+});
+
+await test("A3. le fond clair des images d'origine a disparu : aucun rectangle blanc", async () => {
+  const { rapport, octets } = rendus.anatomie!;
+  for (const f of rapport.figures) {
+    // Coin haut-gauche de la boîte de la figure : c'était le fond #F3F1EF.
+    const [p] = await pixels(page, octets, [[f.x + 3, f.y + 3]]);
+    assert.ok(p[0] < 20 && p[1] < 20 && p[2] < 20, `fond résiduel ${p} (${f.vue})`);
+    const r = await region(page, octets, f);
+    assert.equal(r.blancs, 0, `${r.blancs} pixels blancs purs dans la ${f.vue}`);
+  }
+});
+
+await test("A6. le CRÂNE de la vue de dos est entier : gris opaque, pas le fond de la carte", async () => {
+  const { rapport, octets } = rendus.anatomie!;
+  const dos = rapport.figures[1];
+  // Points relevés sur l'image d'origine, dans la partie claire du crâne.
+  for (const [sx, sy] of [
+    [190, 34],
+    [205, 30],
+    [180, 55],
+  ] as const) {
+    const [p] = await pixels(page, octets, [[dos.x + (sx * dos.l) / 410, dos.y + (sy * dos.h) / 958]]);
+    assert.ok(estGris(p) && p[0] > 100, `crâne (${sx}, ${sy}) : ${p}`);
+  }
+});
+
+await test("A4. aucun muscle sollicité : AUCUN pixel orange sur les silhouettes", async () => {
+  const modele = { ...MODELE, zonesSollicitees: [] };
+  const { rapport, octets } = await rendre(page, "anatomie", modele);
+  writeFileSync(join(SORTIE, "controle-anatomie-aucune-zone.png"), octets);
+  for (const f of rapport.figures) {
+    assert.deepEqual(f.zonesColorees, []);
+    const r = await region(page, octets, f);
+    assert.equal(r.orange, 0, `${r.orange} pixels orange dans la ${f.vue}`);
+  }
+});
+
+await test("A5. les silhouettes sont entières et dans la carte, côte à côte", async () => {
+  const { rapport } = rendus.anatomie!;
+  const [face, dos] = rapport.figures;
+  const c = rapport.carte;
+  for (const f of rapport.figures) assert.ok(f.x >= c.x + 64 && f.x + f.l <= c.x + c.l - 64 && f.y > c.y && f.y + f.h < c.y + c.h);
+  assert.ok(face.x + face.l < dos.x, "pas de chevauchement");
+  assert.ok(Math.abs(face.y - dos.y) < 0.5 && Math.abs(face.h - dos.h) < 0.5, "même hauteur, même ligne");
+});
+
+/* ═══ Aperçus : damier et photographie de démonstration ═══ */
+
+const PHOTO = "/brand/backgrounds/programmes.webp";
+
+await test("D1. aperçus sur damier et sur photo — la photo n'entre JAMAIS dans le PNG", async () => {
+  for (const type of ["tonnage", "anatomie"] as const) {
+    const rendu = rendus[type]!;
+    const empreinte = sha(rendu.octets);
+    const apercus = await page.evaluate(
+      async ({ base64, photo }) => {
+        const octets = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        const sticker = await createImageBitmap(new Blob([octets], { type: "image/png" }));
+        const sortie = async (fond: (ctx: CanvasRenderingContext2D) => Promise<void> | void) => {
+          const c = document.createElement("canvas");
+          c.width = 1080;
+          c.height = 1920;
+          const ctx = c.getContext("2d")!;
+          await fond(ctx);
+          ctx.drawImage(sticker, 0, 0);
+          return c.toDataURL("image/png").split(",")[1];
+        };
+        const damier = await sortie((ctx) => {
+          for (let y = 0; y < 1920; y += 40) for (let x = 0; x < 1080; x += 40) {
+            ctx.fillStyle = (x / 40 + y / 40) % 2 === 0 ? "#cfcfcf" : "#9a9a9a";
+            ctx.fillRect(x, y, 40, 40);
+          }
+        });
+        const surPhoto = await sortie(async (ctx) => {
+          const img = new Image();
+          img.src = photo;
+          await img.decode();
+          const echelle = Math.max(1080 / img.naturalWidth, 1920 / img.naturalHeight);
+          const l = img.naturalWidth * echelle;
+          const h = img.naturalHeight * echelle;
+          ctx.drawImage(img, (1080 - l) / 2, (1920 - h) / 2, l, h);
+        });
+        return { damier, surPhoto };
+      },
+      { base64: rendu.octets.toString("base64"), photo: PHOTO },
+    );
+    writeFileSync(join(SORTIE, `apercu-${type}-damier.png`), Buffer.from(apercus.damier, "base64"));
+    writeFileSync(join(SORTIE, `apercu-${type}-photo.png`), Buffer.from(apercus.surPhoto, "base64"));
+    // Le sticker est intact, et son coin est toujours transparent : la photo
+    // n'a été posée QUE dans l'aperçu.
+    assert.equal(sha(rendu.octets), empreinte);
+    const [coin] = await pixels(page, rendu.octets, [[0, 0]]);
+    assert.equal(coin[3], 0);
+    const [coinApercu] = await pixels(page, Buffer.from(apercus.surPhoto, "base64"), [[0, 0]]);
+    assert.equal(coinApercu[3], 255, "l'aperçu, lui, est opaque");
+  }
+});
+
+await navigateur.close();
+console.log(`\nAperçus écrits dans ${SORTIE}`);
+console.log(`${réussis} réussis, ${échecs} échecs`);
+if (échecs > 0) process.exit(1);

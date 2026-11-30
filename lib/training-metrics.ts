@@ -260,6 +260,52 @@ export function parseLoad(load: string): ParsedLoad {
   return { loadType: "other", valueKg: null, isEstimate: true };
 }
 
+/* ═══════════════════════════════════════════════════════════════════════
+ * LIVRES → KILOGRAMMES — conversion À OPTER, en amont de parseLoad
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/** Définition exacte de la livre avoirdupois (accord international de 1959). */
+export const KG_PAR_LIVRE = 0.45359237;
+
+const MOTIF_NOMBRE = String.raw`(\d+(?:[.,]\d+)?)`;
+const MOTIF_UNITE_LIVRE = String.raw`(?:lbs?|livres?|pounds?)\b`;
+
+/**
+ * Réécrit une charge saisie en livres en son équivalent en kilogrammes, pour
+ * que `parseLoad` la lise ensuite avec ses règles habituelles (haltère,
+ * fourchette, lest…).
+ *
+ * ⚠️ `parseLoad` N'EST PAS MODIFIÉ, ET C'EST VOULU. Il alimente aussi le
+ * moteur de progression automatique (`lib/reference-progression.ts`) et les
+ * indicateurs (`lib/indicateurs-progression.ts`), qui réécrivent une charge
+ * recommandée dans l'unité de la saisie (`uniteDeCharge` ne connaît que
+ * « totale » et « par-haltère », en kg). Lui faire lire les livres en silence
+ * ferait recommander des kilos à un élève qui saisit des livres. La conversion
+ * est donc à OPTER : seul le bilan de séance l'appelle.
+ *
+ * Retour :
+ *   - aucune livre dans la saisie → la chaîne reçue, INCHANGÉE : le
+ *     comportement en kilogrammes est strictement celui de `parseLoad` ;
+ *   - livres seules → la chaîne réécrite en kg ;
+ *   - livres ET kilogrammes dans la même saisie → `null` : on ne sait pas
+ *     laquelle compter, on n'en choisit pas une.
+ */
+export function convertirLivresEnKg(load: string): string | null {
+  const texte = stripAccents((load ?? "").trim().toLowerCase());
+  if (!new RegExp(String.raw`\d\s*${MOTIF_UNITE_LIVRE}`).test(texte)) return load;
+  if (texte.includes("kg")) return null;
+
+  const enKg = (valeur: string) => {
+    const kg = Number(valeur.replace(",", ".")) * KG_PAR_LIVRE;
+    // Six décimales : bien en deçà du gramme, et jamais de notation exponentielle.
+    return String(Number(kg.toFixed(6)));
+  };
+  const motif = new RegExp(String.raw`${MOTIF_NOMBRE}\s*(?:-\s*${MOTIF_NOMBRE}\s*)?${MOTIF_UNITE_LIVRE}`, "g");
+  return texte.replace(motif, (_tout, a: string, b: string | undefined) =>
+    b === undefined ? `${enKg(a)} kg` : `${enKg(a)}-${enKg(b)} kg`,
+  );
+}
+
 /** Charge effective (kg) utilisée pour le tonnage, en appliquant le doublement haltères. */
 export function getEffectiveLoadKg(parsed: ParsedLoad): number | null {
   if (parsed.valueKg === null) return null;

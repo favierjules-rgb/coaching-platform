@@ -291,6 +291,7 @@ test("P8. aucun retour du tout : le bilan est vide, pas en erreur", () => {
     tonnageKg: null,
     tonnagePartiel: false,
     progressions: [],
+    seriesEnDouble: 0,
   });
 });
 
@@ -305,6 +306,7 @@ const BILAN_COMPLET: BilanFinSeance = {
   tonnageKg: 4270,
   tonnagePartiel: false,
   progressions: [{ exerciseName: "Développé couché", avantKg: 80, apresKg: 85 }],
+  seriesEnDouble: 0,
 };
 
 const rendre = (b: BilanFinSeance, celebre: boolean) =>
@@ -322,7 +324,7 @@ test("R1. la carte montre la durée, les séries, le tonnage et la progression",
 
 test("R2. une valeur absente fait DISPARAÎTRE sa tuile — elle ne devient pas un zéro", () => {
   const html = rendre(
-    { seanceTerminee: true, dureeMinutes: null, seriesRealisees: 12, tonnageKg: null, tonnagePartiel: true, progressions: [] },
+    { seanceTerminee: true, dureeMinutes: null, seriesRealisees: 12, tonnageKg: null, tonnagePartiel: true, progressions: [], seriesEnDouble: 0 },
     false,
   );
   assert.ok(html.includes("12"));
