@@ -6,7 +6,7 @@ import {
   hasRealizedSetInput,
   normalizeExerciseName,
 } from "@/lib/previous-performance";
-import { calculateExerciseTonnage, getEffectiveLoadKg, parseLoad } from "@/lib/training-metrics";
+import { calculateExerciseTonnage, convertirLivresEnKg, getEffectiveLoadKg, parseLoad } from "@/lib/training-metrics";
 import type { AdminExerciseFeedbackEntry, AdminStudentFeedback } from "@/types";
 
 /**
@@ -69,6 +69,13 @@ export interface BilanFinSeance {
   tonnagePartiel: boolean;
   /** Les hausses de charge, de la plus forte à la plus faible. */
   progressions: ProgressionExercice[];
+  /**
+   * Séries écartées parce qu'elles répètent EXACTEMENT une série déjà lue
+   * (même exercice prescrit, même numéro de série). La base ne porte aucune
+   * contrainte d'unicité sur `exercise_set_feedback` : on ne compte donc
+   * jamais deux fois la même série. 0 dans tout cas normal.
+   */
+  seriesEnDouble: number;
 }
 
 /**
@@ -79,13 +86,55 @@ export interface BilanFinSeance {
  */
 export const PROGRESSIONS_AFFICHEES = 3;
 
-/** Les entrées de MUSCULATION réellement saisies (le cardio a son propre bloc). */
-function seriesDeMuscu(entries: readonly AdminExerciseFeedbackEntry[]): AdminExerciseFeedbackEntry[] {
-  return entries.filter(
-    (entry) =>
-      !isCardioResultEntryName(entry.exerciseName) &&
-      hasRealizedSetInput({ loadUsed: entry.loadUsed ?? "", repsDone: entry.repsDone ?? "" }),
-  );
+/**
+ * LES SÉRIES QUI COMPTENT — une seule règle, pour le tonnage ET les muscles.
+ *
+ * Retenue : une entrée de MUSCULATION (le cardio a son propre bloc) portant
+ * une saisie réelle (charge, répétitions ou RPE). Une série laissée vide est
+ * une série non faite : elle n'existe pas pour le bilan.
+ *
+ * ⚠️ AUCUN STATUT PAR SÉRIE N'EXISTE EN BASE (mesuré : `exercise_set_feedback`
+ * ne porte que `set_number`, `load_used`, `reps_done`, `rpe`). Il n'y a donc ni
+ * série d'échauffement, ni série annulée à écarter : l'échauffement n'est
+ * qu'un texte de séance, jamais saisi en série. Toute série saisie est une
+ * série de travail.
+ *
+ * Doublons : deux entrées du MÊME exercice prescrit (`exerciseId`) au MÊME
+ * numéro de série sont une seule série — la première est gardée. Sans
+ * `exerciseId` (retours anciens ou mock), deux séries homonymes peuvent être
+ * légitimes (même exercice dans deux blocs) : rien n'est écarté.
+ */
+export function seriesRetenues(entries: readonly AdminExerciseFeedbackEntry[]): {
+  series: AdminExerciseFeedbackEntry[];
+  enDouble: number;
+} {
+  const vues = new Set<string>();
+  const series: AdminExerciseFeedbackEntry[] = [];
+  let enDouble = 0;
+  for (const entry of entries) {
+    if (isCardioResultEntryName(entry.exerciseName)) continue;
+    if (!hasRealizedSetInput({ loadUsed: entry.loadUsed ?? "", repsDone: entry.repsDone ?? "" })) continue;
+    if (entry.exerciseId) {
+      const cle = `${entry.exerciseId}#${entry.setNumber}`;
+      if (vues.has(cle)) {
+        enDouble += 1;
+        continue;
+      }
+      vues.add(cle);
+    }
+    series.push(entry);
+  }
+  return { series, enDouble };
+}
+
+/**
+ * La saisie de charge telle que le bilan la lit : les livres converties en
+ * kilogrammes (`convertirLivresEnKg`), `null` quand la saisie mélange les deux
+ * unités. Le bilan seul opte pour cette conversion — voir la note de
+ * `convertirLivresEnKg` sur le moteur de progression.
+ */
+function chargeLueParLeBilan(loadUsed: string | null | undefined): string | null {
+  return convertirLivresEnKg(loadUsed ?? "");
 }
 
 /**
@@ -94,9 +143,30 @@ function seriesDeMuscu(entries: readonly AdminExerciseFeedbackEntry[]): AdminExe
  * Exportée depuis le chantier progression automatique : le moteur de
  * recommandation a besoin de la MÊME lecture de charge que le bilan de fin de
  * séance. Deux analyseurs pour une seule notion finiraient par divergier.
+ *
+ * ⚠️ Mesuré au 30/11/2026 : aucun autre module n'importe cette fonction (le
+ * moteur appelle `parseLoad` directement). La lecture des livres qu'elle
+ * porte désormais ne change donc que le bilan.
  */
 export function chargeEffective(loadUsed: string): number | null {
-  return getEffectiveLoadKg(parseLoad(loadUsed ?? ""));
+  const texte = chargeLueParLeBilan(loadUsed);
+  return texte === null ? null : getEffectiveLoadKg(parseLoad(texte));
+}
+
+/**
+ * Tonnage d'UNE série, en kg — `null` si elle n'est pas chiffrable (poids du
+ * corps, assisté, machine sans kilos, unités mélangées, répétitions absentes).
+ *
+ * C'est LA formule du bilan : le total de la carte et la part de chaque muscle
+ * (`lib/bilan-muscles.ts`) l'appellent tous deux, pour qu'ils ne puissent
+ * jamais diverger. `calculateExerciseTonnage(1, …)` : une entrée = une série ;
+ * il double les haltères et prend la moyenne d'une fourchette de répétitions.
+ */
+export function tonnageDeSerie(entry: Pick<AdminExerciseFeedbackEntry, "loadUsed" | "repsDone">): number | null {
+  const texte = chargeLueParLeBilan(entry.loadUsed);
+  if (texte === null) return null;
+  const { tonnageKg, notCalculated } = calculateExerciseTonnage(1, entry.repsDone ?? "", texte);
+  return notCalculated || tonnageKg <= 0 ? null : tonnageKg;
 }
 
 /** La charge la plus lourde d'un groupe de séries, ou `null`. */
@@ -133,19 +203,18 @@ export function construireBilanFinSeance(input: {
       tonnageKg: null,
       tonnagePartiel: false,
       progressions: [],
+      seriesEnDouble: 0,
     };
   }
-  const series = seriesDeMuscu(feedback.exerciseEntries);
+  const { series, enDouble } = seriesRetenues(feedback.exerciseEntries);
 
   /* ── Tonnage ─────────────────────────────────────────────────────────── */
   let total = 0;
   let auMoinsUneChiffrable = false;
   let partiel = false;
   for (const entry of series) {
-    // Une entrée = UNE série : d'où le `1`. `calculateExerciseTonnage` gère le
-    // doublement des haltères et la moyenne d'une fourchette de répétitions.
-    const { tonnageKg, notCalculated } = calculateExerciseTonnage(1, entry.repsDone ?? "", entry.loadUsed ?? "");
-    if (notCalculated || tonnageKg <= 0) {
+    const tonnageKg = tonnageDeSerie(entry);
+    if (tonnageKg === null) {
       partiel = true;
       continue;
     }
@@ -196,6 +265,7 @@ export function construireBilanFinSeance(input: {
     tonnageKg: auMoinsUneChiffrable ? Math.round(total) : null,
     tonnagePartiel: partiel,
     progressions: progressions.slice(0, PROGRESSIONS_AFFICHEES),
+    seriesEnDouble: enDouble,
   };
 }
 

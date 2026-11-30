@@ -33,6 +33,7 @@ import { formatRpeFr, grilleRpe } from "@/lib/rpe";
 
 import { ExerciseFeedbackCard } from "@/components/student/ExerciseFeedbackCard";
 import { SessionCompletionCard } from "@/components/student/SessionCompletionCard";
+import { BilanSeanceSection } from "@/components/student/BilanSeanceSection";
 import { SessionCarousel } from "@/components/student/SessionCarousel";
 import { StudentCardioBlockCard } from "@/components/student/StudentCardioBlockCard";
 import { usePhysiologieEleve } from "@/hooks/usePhysiologieEleve";
@@ -1262,6 +1263,22 @@ export function SessionFeedbackSection({
             >
               Modifier mon retour
             </button>
+          )}
+          {/*
+            « PARTAGER MON RETOUR » — les stickers du bilan, dans une fenêtre
+            modale. Ce bloc est déjà derrière la garde de confirmation (retour
+            relu par le serveur, aucune opération en attente) ; il exige EN PLUS
+            que l'élève ait déclaré la séance terminée — un retour d'arrêt en
+            cours de route n'a pas de « bilan ». Pas en mode présentiel : c'est
+            un écran de coach. Rien n'est écrit : tout se recalcule du retour.
+          */}
+          {!presentiel && existingFeedback.completed === true && (
+            <BilanSeanceSection
+              feedback={existingFeedback}
+              bilan={bilanFinSeance}
+              exercices={strengthExercises}
+              nomSeance={prescription.snapshot?.sessionName || existingFeedback.refLabel || sessionRefLabel}
+            />
           )}
         </SessionCompletionCard>
 
