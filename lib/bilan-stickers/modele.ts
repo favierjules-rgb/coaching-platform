@@ -307,16 +307,45 @@ export function statistiquesSticker(modele: ModeleSticker, type: TypeSticker): S
 }
 
 /**
- * « 12 séries », « 1 série », « < 1 série » — l'arrondi d'AFFICHAGE d'un
- * nombre de séries équivalentes. Le calcul interne n'est jamais arrondi.
+ * L'arrondi d'AFFICHAGE d'un nombre de séries équivalentes — la seule règle,
+ * partagée par `formaterSeries` et `ligneMusclesDominants`. Le calcul interne
+ * n'est jamais arrondi.
  *
- * Arrondi au plus proche (7,2 → 7 ; 1,8 → 2). Une part non nulle mais
- * inférieure à une demi-série s'écrit « < 1 série » plutôt que « 0 série » :
- * le muscle a bien travaillé, un zéro mentirait.
+ * Arrondi au plus proche (7,2 → « 7 » ; 1,8 → « 2 »). Une part non nulle mais
+ * inférieure à une demi-série s'écrit « < 1 » plutôt que « 0 » : le muscle a
+ * bien travaillé, un zéro mentirait.
  */
-export function formaterSeries(series: number): string {
-  if (!(series > 0)) return "0 série";
+export function nombreSeriesAffiche(series: number): string {
+  if (!(series > 0)) return "0";
   const arrondi = Math.round(series);
-  if (arrondi === 0) return "< 1 série";
-  return arrondi === 1 ? "1 série" : `${arrondi} séries`;
+  return arrondi === 0 ? "< 1" : String(arrondi);
+}
+
+/** « 12 séries », « 1 série », « < 1 série ». */
+export function formaterSeries(series: number): string {
+  const nombre = nombreSeriesAffiche(series);
+  return nombre === "1" || nombre === "0" || nombre === "< 1" ? `${nombre} série` : `${nombre} séries`;
+}
+
+/** Un muscle de la ligne compacte : le nombre, puis le nom. */
+export interface SegmentMuscle {
+  nombre: string;
+  nom: string;
+}
+
+/**
+ * LA LIGNE COMPACTE DES MUSCLES DOMINANTS — « 5 Dos / 6 Triceps ».
+ * Nombre avant le nom, aucun mot « série », séparateur « / ». Décision du
+ * 30/11/2026 (B6) : même présentation sur les deux cartes.
+ */
+export const SEPARATEUR_MUSCLES = " / ";
+
+export function segmentsMuscles(dominants: readonly { libelle: string; series: number }[]): SegmentMuscle[] {
+  return dominants.map((m) => ({ nombre: nombreSeriesAffiche(m.series), nom: m.libelle }));
+}
+
+export function ligneMusclesDominants(dominants: readonly { libelle: string; series: number }[]): string {
+  return segmentsMuscles(dominants)
+    .map((s) => `${s.nombre} ${s.nom}`)
+    .join(SEPARATEUR_MUSCLES);
 }

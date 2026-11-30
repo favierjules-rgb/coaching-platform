@@ -21,6 +21,8 @@ import {
   estIdCouleurSticker,
   formaterSeries,
   hexCouleurSticker,
+  ligneMusclesDominants,
+  nombreSeriesAffiche,
   phraseEquivalence,
   statistiquesSticker,
 } from "../../lib/bilan-stickers/modele";
@@ -289,6 +291,37 @@ test("M6. arrondi d'AFFICHAGE des séries : au plus proche, singulier, jamais «
 test("M3. tonnage partiel : « Tonnage min. » sur la carte musculaire", () => {
   const m = construireModeleSticker({ nomSeance: "X", bilan: { ...BILAN, tonnagePartiel: true }, muscles: MUSCLES });
   assert.equal(statistiquesSticker(m, "anatomie")[0].libelle, "Tonnage min.");
+});
+
+test("B6a. ligne compacte : « 5 Dos / 6 Triceps » — nombre d'abord, « / » entre les muscles", () => {
+  assert.equal(
+    ligneMusclesDominants([
+      { libelle: "Dos", series: 5.2 },
+      { libelle: "Triceps", series: 5.6 },
+    ]),
+    "5 Dos / 6 Triceps",
+  );
+});
+
+test("B6b. trois muscles, un muscle, aucun : même règle", () => {
+  assert.equal(
+    ligneMusclesDominants([
+      { libelle: "Quadriceps", series: 12 },
+      { libelle: "Fessiers", series: 7.2 },
+      { libelle: "Ischios", series: 0.4 },
+    ]),
+    "12 Quadriceps / 7 Fessiers / < 1 Ischios",
+  );
+  assert.equal(ligneMusclesDominants([{ libelle: "Dos", series: 1 }]), "1 Dos");
+  assert.equal(ligneMusclesDominants([]), "");
+});
+
+test("B6c. jamais le mot « série », et EXACTEMENT l'arrondi de formaterSeries", () => {
+  for (let x = 0; x <= 30; x += 0.05) {
+    const ligne = ligneMusclesDominants([{ libelle: "Dos", series: x }]);
+    assert.ok(!/s[ée]rie/i.test(ligne), ligne);
+    assert.ok(formaterSeries(x).startsWith(`${nombreSeriesAffiche(x)} série`), `${x} : ${formaterSeries(x)}`);
+  }
 });
 
 test("M4. le tonnage se découpe en nombre et unité", () => {

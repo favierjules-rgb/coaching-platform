@@ -6,7 +6,9 @@ import {
   HAUTEUR_STICKER,
   LARGEUR_STICKER,
   decouperTonnage,
-  formaterSeries,
+  SEPARATEUR_MUSCLES,
+  ligneMusclesDominants,
+  segmentsMuscles,
   statistiquesSticker,
   type ModeleSticker,
   type StatistiqueSticker,
@@ -398,11 +400,17 @@ function ligneStatistiques(ctx: Ctx, rapport: RapportRendu, stats: StatistiqueSt
   return y + HAUTEUR_STATS;
 }
 
-/* Muscles dominants : « Dos ……… 12 séries », une ligne par muscle. */
-const LIGNE_MUSCLE = 58;
+/*
+ * Muscles dominants — UNE ligne compacte : « 5 Dos / 6 Triceps » (B6).
+ * Nombres et noms en blanc, séparateurs en blanc atténué : aucune couleur
+ * d'accent ici.
+ */
+const HAUTEUR_LIGNE_MUSCLES = 52;
+const TAILLE_MUSCLES_MAX = 52;
+const TAILLE_MUSCLES_MIN = 30;
+
 function hauteurMuscles(modele: ModeleSticker): number {
-  const n = modele.dominantsSeries.length;
-  return n === 0 ? 0 : 24 + 18 + n * LIGNE_MUSCLE - 6;
+  return modele.dominantsSeries.length === 0 ? 0 : 24 + 18 + HAUTEUR_LIGNE_MUSCLES;
 }
 
 function blocMuscles(ctx: Ctx, rapport: RapportRendu, modele: ModeleSticker, polices: FamillesPolices, y: number): number {
@@ -418,28 +426,57 @@ function blocMuscles(ctx: Ctx, rapport: RapportRendu, modele: ModeleSticker, pol
     couleur: COULEURS_STICKER.blancAttenue,
     espacementEm: ESPACEMENT_LIBELLE,
   });
-  modele.dominantsSeries.forEach((muscle, i) => {
-    const ligne = y + 24 + 18 + i * LIGNE_MUSCLE;
-    // Le nombre de séries d'abord, à droite : le nom prend la place qui reste.
-    const nombre = texte(ctx, rapport, formaterSeries(muscle.series), x + CONTENU_L, ligne + 4, {
-      role: `muscle-series-${i}`,
+
+  const ligne = y + 24 + 18;
+  const segments = segmentsMuscles(modele.dominantsSeries);
+  // Morceaux dessinés dans l'ordre : nombre, espace, nom, séparateur…
+  const morceaux = segments.flatMap((seg, i) => [
+    { texte: seg.nombre, graisse: 800, couleur: COULEURS_STICKER.blanc },
+    { texte: ` ${seg.nom}`, graisse: 700, couleur: COULEURS_STICKER.blanc },
+    ...(i < segments.length - 1 ? [{ texte: SEPARATEUR_MUSCLES, graisse: 500, couleur: COULEURS_STICKER.blancAttenue }] : []),
+  ]);
+  const largeurA = (taille: number) =>
+    morceaux.reduce((somme, m) => {
+      police(ctx, m.graisse, taille, polices.titre);
+      return somme + ctx.measureText(m.texte).width;
+    }, 0);
+
+  let taille = TAILLE_MUSCLES_MAX;
+  while (taille > TAILLE_MUSCLES_MIN && largeurA(taille) > CONTENU_L) taille -= 2;
+
+  if (largeurA(taille) > CONTENU_L) {
+    // Même au plus petit corps, la ligne ne tient pas (noms très longs) :
+    // une seule couleur, raccourcie par « … » — jamais de débordement.
+    texte(ctx, rapport, ligneMusclesDominants(modele.dominantsSeries), x, ligne, {
+      role: "muscles-ligne",
       graisse: 700,
       famille: polices.titre,
-      tailleMax: 44,
-      tailleMin: 32,
-      largeurMax: CONTENU_L / 2,
-      couleur: rapport.accent,
-      alignement: "droite",
-    });
-    texte(ctx, rapport, muscle.libelle, x, ligne, {
-      role: `muscle-nom-${i}`,
-      graisse: 700,
-      famille: polices.titre,
-      tailleMax: 52,
-      tailleMin: 34,
-      largeurMax: CONTENU_L - nombre.l - 32,
+      tailleMax: TAILLE_MUSCLES_MIN,
+      largeurMax: CONTENU_L,
       couleur: COULEURS_STICKER.blanc,
     });
+    return y + hauteurMuscles(modele);
+  }
+
+  // Ligne de base commune : tous les morceaux sont alignés horizontalement.
+  const base = ligne + taille * 0.8 + (HAUTEUR_LIGNE_MUSCLES - taille) / 2;
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  let curseur = x;
+  for (const m of morceaux) {
+    police(ctx, m.graisse, taille, polices.titre);
+    ctx.fillStyle = m.couleur;
+    ctx.fillText(m.texte, curseur, base);
+    curseur += ctx.measureText(m.texte).width;
+  }
+  rapport.textes.push({
+    role: "muscles-ligne",
+    texte: ligneMusclesDominants(modele.dominantsSeries),
+    taille,
+    x,
+    y: ligne + (HAUTEUR_LIGNE_MUSCLES - taille) / 2,
+    l: curseur - x,
+    h: taille,
   });
   return y + hauteurMuscles(modele);
 }

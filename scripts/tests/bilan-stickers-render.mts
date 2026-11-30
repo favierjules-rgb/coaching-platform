@@ -13,7 +13,7 @@ import {
   LARGEUR_STICKER,
   PALETTE_STICKER,
   construireModeleSticker,
-  formaterSeries,
+  ligneMusclesDominants,
   type ModeleSticker,
   type TypeSticker,
 } from "../../lib/bilan-stickers/modele";
@@ -392,12 +392,11 @@ for (const type of ["tonnage", "anatomie"] as const) {
   });
 }
 
-/** Les lignes « muscle … séries » attendues, depuis le MODÈLE (donc depuis B2). */
-function lignesMuscles(rapport: Rendu["rapport"]) {
-  const roles = Object.fromEntries(rapport.textes.map((t) => [t.role, t.texte]));
-  return MODELE.dominantsSeries.map((_, i) => [roles[`muscle-nom-${i}`], roles[`muscle-series-${i}`]]);
+/** La ligne compacte des muscles, telle que dessinée. */
+function ligneMuscles(rapport: Rendu["rapport"]) {
+  return rapport.textes.filter((t) => t.role === "muscles-ligne").map((t) => t.texte);
 }
-const LIGNES_ATTENDUES = MODELE.dominantsSeries.map((m) => [m.libelle, formaterSeries(m.series)]);
+const LIGNE_ATTENDUE = ligneMusclesDominants(MODELE.dominantsSeries);
 
 await test("T1. tonnage : nom, chiffre, DURÉE et muscles dominants AVEC leurs séries", async () => {
   const { rapport } = rendus.tonnage!;
@@ -407,11 +406,8 @@ await test("T1. tonnage : nom, chiffre, DURÉE et muscles dominants AVEC leurs s
   assert.equal(roles["stat-libelle-0"], "DURÉE");
   assert.equal(roles["stat-valeur-0"], MODELE.duree);
   // Développé 3 séries → pectoraux 0,6 × 3 = 1,8 ; rowing 3 séries → dos 1,8.
-  assert.deepEqual(LIGNES_ATTENDUES, [
-    ["Pectoraux", "2 séries"],
-    ["Dos", "2 séries"],
-  ]);
-  assert.deepEqual(lignesMuscles(rapport), LIGNES_ATTENDUES);
+  assert.equal(LIGNE_ATTENDUE, "2 Pectoraux / 2 Dos");
+  assert.deepEqual(ligneMuscles(rapport), [LIGNE_ATTENDUE], "une SEULE ligne");
   assert.equal(roles["muscles-libelle"], "MUSCLES DOMINANTS");
 });
 
@@ -421,10 +417,10 @@ await test("T1b. anatomie : tonnage, DURÉE et les mêmes muscles avec leurs sé
   assert.equal(roles["stat-valeur-0"], MODELE.tonnage);
   assert.equal(roles["stat-libelle-1"], "DURÉE");
   assert.equal(roles["stat-valeur-1"], MODELE.duree);
-  assert.deepEqual(lignesMuscles(rapport), LIGNES_ATTENDUES);
+  assert.deepEqual(ligneMuscles(rapport), [LIGNE_ATTENDUE], "la même ligne que la carte tonnage");
   // Le bloc muscles est SOUS les silhouettes, au-dessus de la légende.
   const bas = rapport.figures[0].y + rapport.figures[0].h;
-  const nom = rapport.textes.find((t) => t.role === "muscle-nom-0")!;
+  const nom = rapport.textes.find((t) => t.role === "muscles-ligne")!;
   const legende = rapport.textes.find((t) => t.role === "legende-sollicites")!;
   assert.ok(nom.y > bas && nom.y < legende.y);
 });
@@ -494,6 +490,63 @@ await test("T5. tonnage non chiffrable : aucune valeur inventée", async () => {
   writeFileSync(join(SORTIE, "controle-tonnage-non-chiffrable.png"), octets);
   assert.equal(rapport.textes.find((t) => t.role === "tonnage")?.texte, "Tonnage non chiffrable");
   assert.ok(!rapport.textes.some((t) => /\d+ ?(kg|t)\b/.test(t.texte)));
+});
+
+await test("T6. ligne des muscles : 2 et 3 muscles, noms longs, les deux cartes — une ligne, aucun « série », rien ne déborde", async () => {
+  const cas: { nom: string; dominants: { libelle: string; series: number }[] }[] = [
+    { nom: "deux", dominants: [{ libelle: "Dos", series: 5.2 }, { libelle: "Triceps", series: 5.6 }] },
+    {
+      nom: "trois-longs",
+      dominants: [
+        { libelle: "Quadriceps", series: 12 },
+        { libelle: "Avant-bras", series: 10.6 },
+        { libelle: "Pectoraux", series: 9.4 },
+      ],
+    },
+    // Trop large au corps normal : la ligne RÉDUIT, sans rien couper.
+    {
+      nom: "reduite",
+      dominants: [
+        { libelle: "Quadriceps", series: 12 },
+        { libelle: "Avant-bras", series: 11 },
+        { libelle: "Pectoraux", series: 10 },
+        { libelle: "Lombaires", series: 9 },
+      ],
+    },
+    // Au-delà de toute étiquette réelle : le repli « … » doit tenir dans la carte.
+    {
+      nom: "extreme",
+      dominants: [
+        { libelle: "Muscle au nom vraiment très très long", series: 12 },
+        { libelle: "Un deuxième nom démesurément long", series: 11 },
+        { libelle: "Et encore un troisième", series: 10 },
+      ],
+    },
+  ];
+  for (const c of cas) {
+    const modele = { ...MODELE, dominantsSeries: c.dominants, dominants: c.dominants.map((d) => d.libelle) };
+    for (const type of ["tonnage", "anatomie"] as const) {
+      const { rapport, octets } = await rendre(page, type, modele);
+      writeFileSync(join(SORTIE, `muscles-${c.nom}-${type}.png`), octets);
+      const lignes = rapport.textes.filter((t) => t.role === "muscles-ligne");
+      assert.equal(lignes.length, 1, `${c.nom}/${type} : une seule ligne`);
+      const l = lignes[0];
+      if (c.nom === "extreme") assert.ok(l.texte.endsWith("…"), l.texte);
+      else assert.equal(l.texte, ligneMusclesDominants(c.dominants));
+      // Réduite au PLUS GRAND corps qui tient (36 px mesuré), pas d'un coup au minimum.
+      if (c.nom === "reduite") assert.ok(l.taille < 52 && l.taille > 30, `corps ${l.taille}`);
+      assert.ok(!rapport.textes.some((t) => /s[ée]rie/i.test(t.texte)), `${c.nom}/${type} : « série » présent`);
+      const carte = rapport.carte;
+      assert.ok(l.x >= carte.x + 64 - 0.5 && l.x + l.l <= carte.x + carte.l - 64 + 0.5, `${c.nom}/${type} : déborde (${l.x + l.l})`);
+      sansChevauchement(rapport.textes);
+      assert.deepEqual(lireIhdr(octets), { largeur: 1080, hauteur: 1920, profondeur: 8, typeCouleur: 6 });
+      // Nombres et noms en BLANC : aucun pixel d'accent sur la ligne.
+      assert.equal(await compterTeinte(page, octets, { x: l.x, y: l.y - 4, l: l.l, h: l.h + 12 }, rapport.accent), 0, `${c.nom}/${type} : accent sur la ligne`);
+      const r = await region(page, octets, { x: l.x, y: l.y, l: l.l, h: l.h });
+      assert.ok(r.blancs > 200, `${c.nom}/${type} : texte blanc absent`);
+    }
+  }
+  assert.equal(ligneMusclesDominants(cas[0].dominants), "5 Dos / 6 Triceps");
 });
 
 /* ═══ Couleurs ═══ */
