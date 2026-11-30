@@ -9,13 +9,18 @@ import {
   HAUTEUR_STICKER,
   ILLUSTRATIONS_EQUIVALENCE,
   LARGEUR_STICKER,
+  COULEUR_STICKER_PAR_DEFAUT,
   NOM_SEANCE_PAR_DEFAUT,
+  PALETTE_STICKER,
   OBJETS_DE_REFERENCE,
   PALIER_AU_DELA,
   ZONE_DU_GROUPE,
   choisirEquivalence,
   construireModeleSticker,
   decouperTonnage,
+  estIdCouleurSticker,
+  formaterSeries,
+  hexCouleurSticker,
   phraseEquivalence,
   statistiquesSticker,
 } from "../../lib/bilan-stickers/modele";
@@ -89,12 +94,46 @@ test("F1. 1080 × 1920, couleurs centralisées, orange provisoire signalé", () 
   assert.ok(source.includes("PROVISOIRE"), "le caractère provisoire de l'orange est écrit");
 });
 
-test("F2. l'orange n'existe QUE dans les stickers : aucune interface ne l'importe", () => {
-  // CLAUDE.md : l'interface reste monochrome. Seuls lib/bilan-stickers/ et ses
-  // tests lisent cette couleur.
-  const composant = readFileSync(new URL("../../components/student/BilanSeanceStickers.tsx", import.meta.url), "utf8");
-  assert.ok(!composant.includes("COULEURS_STICKER"), "le composant d'interface ne peint pas en orange");
-  assert.ok(!/#ff6b1a|orange-\d|text-orange|bg-orange/i.test(composant));
+test("F2. l'interface reste monochrome : seules les pastilles de couleur en portent", () => {
+  // CLAUDE.md : l'interface reste monochrome. Le menu de partage n'affiche de
+  // couleur que dans les huit pastilles (style en ligne, tiré de
+  // PALETTE_STICKER) — aucune classe de couleur, aucun hexadécimal en dur.
+  for (const fichier of ["BilanSeanceStickers.tsx", "BilanSeanceSection.tsx"]) {
+    const composant = readFileSync(new URL(`../../components/student/${fichier}`, import.meta.url), "utf8");
+    assert.ok(!composant.includes("COULEURS_STICKER"), `${fichier} ne peint pas en orange`);
+    assert.ok(!/#[0-9a-f]{6}\b/i.test(composant.replace(/#d4d4d4|#a3a3a3/gi, "")), `${fichier} : hexadécimal en dur`);
+    assert.ok(!/\b(text|bg|border|ring)-(orange|red|blue|green|purple|pink|yellow|cyan|sky|violet|rose|amber|lime|teal|emerald|indigo|fuchsia)-\d/.test(composant), `${fichier} : classe de couleur`);
+  }
+  const stickers = readFileSync(new URL("../../components/student/BilanSeanceStickers.tsx", import.meta.url), "utf8");
+  assert.equal((stickers.match(/style=\{\{ backgroundColor: c\.hex \}\}/g) ?? []).length, 1, "une seule source de couleur : la pastille");
+});
+
+/* ═══ Palette ═══ */
+
+test("C1. exactement les 8 couleurs demandées, dans l'ordre, orange SETH par défaut", () => {
+  assert.deepEqual(
+    PALETTE_STICKER.map((c) => [c.nom, c.hex]),
+    [
+      ["Orange SETH", "#FF6B1A"],
+      ["Rouge", "#FF3B30"],
+      ["Bleu électrique", "#3478F6"],
+      ["Bleu turquoise", "#00B8D9"],
+      ["Vert", "#30B566"],
+      ["Violet", "#9657E8"],
+      ["Rose", "#F04F9B"],
+      ["Jaune", "#F5C542"],
+    ],
+  );
+  assert.equal(COULEUR_STICKER_PAR_DEFAUT, "orange-seth");
+  assert.equal(hexCouleurSticker(COULEUR_STICKER_PAR_DEFAUT), COULEURS_STICKER.orange);
+  assert.equal(new Set(PALETTE_STICKER.map((c) => c.id)).size, 8);
+});
+
+test("C2. une valeur mémorisée inconnue ou corrompue retombe sur l'orange SETH", () => {
+  assert.equal(estIdCouleurSticker("vert"), true);
+  for (const v of [null, undefined, "", "VERT", "#30B566", "{}", 3]) assert.equal(estIdCouleurSticker(v), false, String(v));
+  assert.equal(hexCouleurSticker("inconnue"), COULEURS_STICKER.orange);
+  assert.equal(hexCouleurSticker("jaune"), "#F5C542");
 });
 
 /* ═══ Équivalences : les masses fixées le 30/11/2026 ═══ */
@@ -219,6 +258,32 @@ test("M2. une valeur absente n'a pas de case — aucun zéro fabriqué", () => {
   });
   assert.deepEqual(statistiquesSticker(m, "tonnage"), []);
   assert.deepEqual(statistiquesSticker(m, "anatomie"), []);
+  assert.deepEqual(m.dominantsSeries, []);
+});
+
+test("M2b. la DURÉE est sur les deux cartes", () => {
+  const m = construireModeleSticker({ nomSeance: "X", bilan: BILAN, muscles: MUSCLES });
+  for (const type of ["tonnage", "anatomie"] as const) {
+    assert.ok(statistiquesSticker(m, type).some((s) => s.libelle === "Durée" && s.valeur === m.duree), type);
+  }
+  assert.equal(m.duree, "1 h 8 min");
+});
+
+test("M5. muscles dominants AVEC leurs séries équivalentes, telles que B2 les a comptées", () => {
+  const m = construireModeleSticker({ nomSeance: "X", bilan: BILAN, muscles: MUSCLES });
+  assert.deepEqual(m.dominantsSeries, [
+    { libelle: "Pectoraux", series: 1.8 },
+    { libelle: "Dos", series: 1.8 },
+  ]);
+});
+
+test("M6. arrondi d'AFFICHAGE des séries : au plus proche, singulier, jamais « 0 » pour un muscle travaillé", () => {
+  assert.equal(formaterSeries(12), "12 séries");
+  assert.equal(formaterSeries(7.2), "7 séries");
+  assert.equal(formaterSeries(7.5), "8 séries");
+  assert.equal(formaterSeries(1.4), "1 série");
+  assert.equal(formaterSeries(0.4), "< 1 série");
+  assert.equal(formaterSeries(0), "0 série");
 });
 
 test("M3. tonnage partiel : « Tonnage min. » sur la carte musculaire", () => {

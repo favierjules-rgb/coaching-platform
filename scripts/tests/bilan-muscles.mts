@@ -429,6 +429,28 @@ test("K2. la somme des parts + le non localisé = le tonnage de la carte (un seu
   assert.equal(b.partiel, true);
 });
 
+test("K2b. SÉRIES : la somme des séries par muscle + le non localisé = les séries RÉELLEMENT faites", () => {
+  // Polyarticulaire (rowing : dos 0,6 + biceps 0,4), remplacé (dips), sans
+  // fiche, et des séries prescrites mais laissées vides (non faites).
+  const vides = [1, 2].map((setNumber) => serie({ exerciseId: "ex-dc", exerciseName: "Développé couché", setNumber, loadUsed: "", repsDone: "" }));
+  const entries = [
+    ...trois("ex-traction", "Tractions", "poids du corps", "8"),
+    ...trois("ex-dc", "Développé couché", "40 kg", "10").map((e) => ({ ...e, substituteExerciseName: "Dips", substituteExerciseLibraryId: "lib-dips" })),
+    ...trois("ex-vide", "Mystère", "50 kg", "8"),
+    ...vides,
+  ];
+  const b = construireBilanMusculaire(entries, CONTEXTE);
+  const faites = seriesRetenues(entries).series.length;
+  assert.equal(faites, 9, "les 2 séries vides ne comptent pas");
+  const somme = b.zones.reduce((s, z) => s + z.series, 0) + b.seriesNonLocalisees;
+  proche(somme, faites);
+  const parZone = Object.fromEntries(b.zones.map((z) => [z.zone, z.series]));
+  proche(parZone.dos, 3 * 0.6);
+  proche(parZone.biceps, 3 * 0.4);
+  proche(parZone.triceps, 3 * 0.6, "remplaçant : triceps principal");
+  proche(parZone.pectoraux, 3 * 0.4, "remplaçant : pectoraux secondaire");
+});
+
 test("K3. séance entièrement au poids du corps : classement aux séries, signalé partiel", () => {
   const b = construireBilanMusculaire(trois("ex-traction", "Tractions", "poids du corps", "8"), CONTEXTE);
   assert.equal(b.critere, "series");

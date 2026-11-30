@@ -41,6 +41,39 @@ export const COULEURS_STICKER = {
   lisere: "rgba(255, 255, 255, 0.10)",
 } as const;
 
+/**
+ * PALETTE DE PERSONNALISATION — décision du 30/11/2026 : huit couleurs, au
+ * choix de l'élève, qui REMPLACENT l'accent orange dans les deux PNG (et leur
+ * aperçu) — jamais ailleurs dans l'app. Blanc, gris et fond ne changent pas.
+ * La première est l'orange SETH par défaut : choisir rien = rendu validé.
+ */
+export const PALETTE_STICKER = [
+  { id: "orange-seth", nom: "Orange SETH", hex: "#FF6B1A" },
+  { id: "rouge", nom: "Rouge", hex: "#FF3B30" },
+  { id: "bleu-electrique", nom: "Bleu électrique", hex: "#3478F6" },
+  { id: "bleu-turquoise", nom: "Bleu turquoise", hex: "#00B8D9" },
+  { id: "vert", nom: "Vert", hex: "#30B566" },
+  { id: "violet", nom: "Violet", hex: "#9657E8" },
+  { id: "rose", nom: "Rose", hex: "#F04F9B" },
+  { id: "jaune", nom: "Jaune", hex: "#F5C542" },
+] as const;
+export type IdCouleurSticker = (typeof PALETTE_STICKER)[number]["id"];
+export const COULEUR_STICKER_PAR_DEFAUT: IdCouleurSticker = "orange-seth";
+
+// La couleur par défaut EST l'orange des stickers validés : une seule source.
+if (PALETTE_STICKER[0].hex !== COULEURS_STICKER.orange) {
+  throw new Error("La couleur par défaut de la palette doit être COULEURS_STICKER.orange.");
+}
+
+export function estIdCouleurSticker(valeur: unknown): valeur is IdCouleurSticker {
+  return PALETTE_STICKER.some((c) => c.id === valeur);
+}
+
+/** L'hexadécimal d'une couleur de la palette ; un identifiant inconnu rend l'orange SETH. */
+export function hexCouleurSticker(id: string | null | undefined): string {
+  return PALETTE_STICKER.find((c) => c.id === id)?.hex ?? COULEURS_STICKER.orange;
+}
+
 export const TYPES_STICKER = ["tonnage", "anatomie"] as const;
 export type TypeSticker = (typeof TYPES_STICKER)[number];
 
@@ -211,6 +244,13 @@ export interface ModeleSticker {
   duree: string | null;
   /** Au plus deux libellés, du plus au moins sollicité. */
   dominants: string[];
+  /**
+   * Les mêmes muscles dominants, avec leurs SÉRIES ÉQUIVALENTES : la somme,
+   * sur les séries réellement faites, du coefficient B2 du muscle (une série
+   * de rowing = 0,6 dos + 0,4 biceps). Valeur NON arrondie ; l'arrondi
+   * d'affichage est celui de `formaterSeries`.
+   */
+  dominantsSeries: { libelle: string; series: number }[];
   /** Les zones à colorer : uniquement celles que B2 a localisées. */
   zonesSollicitees: BodyZone[];
   /** Le classement musculaire repose sur des données incomplètes. */
@@ -237,6 +277,10 @@ export function construireModeleSticker(input: {
     tonnageKg: bilan.tonnageKg,
     duree: formatDureeSeance(bilan.dureeMinutes),
     dominants: muscles.dominants.map((zone) => BODY_ZONE_LABELS[zone]),
+    dominantsSeries: muscles.dominants.map((zone) => ({
+      libelle: BODY_ZONE_LABELS[zone],
+      series: muscles.zones.find((z) => z.zone === zone)?.series ?? 0,
+    })),
     zonesSollicitees: BODY_ZONES.filter((zone) => sollicitees.has(zone)),
     musclesPartiels: muscles.partiel,
     equivalence: choisirEquivalence(bilan.tonnageKg, input.objets),
@@ -259,8 +303,20 @@ export function statistiquesSticker(modele: ModeleSticker, type: TypeSticker): S
     stats.push({ libelle: modele.tonnagePartiel ? "Tonnage min." : "Tonnage", valeur: modele.tonnage });
   }
   if (modele.duree) stats.push({ libelle: "Durée", valeur: modele.duree });
-  if (type === "tonnage" && modele.dominants.length > 0) {
-    stats.push({ libelle: modele.dominants.length > 1 ? "Muscles dominants" : "Muscle dominant", valeur: modele.dominants.join(" · ") });
-  }
   return stats;
+}
+
+/**
+ * « 12 séries », « 1 série », « < 1 série » — l'arrondi d'AFFICHAGE d'un
+ * nombre de séries équivalentes. Le calcul interne n'est jamais arrondi.
+ *
+ * Arrondi au plus proche (7,2 → 7 ; 1,8 → 2). Une part non nulle mais
+ * inférieure à une demi-série s'écrit « < 1 série » plutôt que « 0 série » :
+ * le muscle a bien travaillé, un zéro mentirait.
+ */
+export function formaterSeries(series: number): string {
+  if (!(series > 0)) return "0 série";
+  const arrondi = Math.round(series);
+  if (arrondi === 0) return "< 1 série";
+  return arrondi === 1 ? "1 série" : `${arrondi} séries`;
 }

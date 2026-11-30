@@ -21,18 +21,25 @@ import { lireFichesMusculaires } from "@/lib/supabase/exercise-library";
  * LISTE change, pas à chaque rendu du parent.
  */
 export type EtatFiches =
+  | { phase: "inactif" }
   | { phase: "chargement" }
   | { phase: "pret"; fiches: ReadonlyMap<string, FicheMusculaire> }
   | { phase: "erreur"; message: string };
 
 const AUCUNE_FICHE: ReadonlyMap<string, FicheMusculaire> = new Map();
 
-export function useFichesMusculaires(ids: readonly string[]): { etat: EtatFiches; reessayer: () => void } {
+/**
+ * `actif` : tant qu'il est faux, RIEN n'est lu (phase « inactif »). Le menu
+ * de partage ne lit les fiches qu'à sa première ouverture : un élève qui ne
+ * partage pas ne déclenche aucune requête.
+ */
+export function useFichesMusculaires(ids: readonly string[], actif = true): { etat: EtatFiches; reessayer: () => void } {
   const cle = [...new Set(ids)].sort().join(",");
   const [tentative, setTentative] = useState(0);
   const [etat, setEtat] = useState<{ cle: string; tentative: number; valeur: EtatFiches } | null>(null);
 
   useEffect(() => {
+    if (!actif) return;
     let annule = false;
     const liste = cle ? cle.split(",") : [];
     const supabase = createSupabaseBrowserClient();
@@ -49,9 +56,13 @@ export function useFichesMusculaires(ids: readonly string[]): { etat: EtatFiches
     return () => {
       annule = true;
     };
-  }, [cle, tentative]);
+  }, [cle, tentative, actif]);
 
   // Un résultat d'une autre liste ou d'une autre tentative n'est pas celui-ci.
-  const courant = etat && etat.cle === cle && etat.tentative === tentative ? etat.valeur : { phase: "chargement" as const };
+  const courant: EtatFiches = !actif
+    ? { phase: "inactif" }
+    : etat && etat.cle === cle && etat.tentative === tentative
+      ? etat.valeur
+      : { phase: "chargement" };
   return { etat: courant, reessayer: () => setTentative((t) => t + 1) };
 }

@@ -11,7 +11,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 
+import { BilanSeanceSection } from "@/components/student/BilanSeanceSection";
 import { SessionFeedbackSection } from "@/components/student/SessionFeedbackSection";
+import { construireBilanFinSeance } from "@/lib/session-completion";
 import type { AdminStudentFeedback, Exercise } from "@/types";
 
 let racine: Root | null = null;
@@ -24,6 +26,8 @@ export interface ScenarioMontage {
   exercices: Exercise[];
   fiches: { id: string; muscle_group: string; secondary_muscles: string[] }[];
   presentiel?: boolean;
+  /** Monte le SEUL bouton de partage, avec une photo d'exemple injectée. */
+  photoDemonstration?: string;
 }
 
 (globalThis as unknown as { harnais: unknown }).harnais = {
@@ -31,6 +35,20 @@ export interface ScenarioMontage {
     (globalThis as unknown as { __SCENARIO: ScenarioMontage }).__SCENARIO = scenario;
     racine?.unmount();
     racine = createRoot(document.getElementById("racine")!);
+    if (scenario.photoDemonstration && scenario.retour) {
+      // La prop de photo n'existe que pour les tests : l'app n'en a pas encore
+      // (PHOTO_DEMONSTRATION_SALLE = null). Même composant, même modale.
+      racine.render(
+        createElement(BilanSeanceSection, {
+          feedback: scenario.retour,
+          bilan: construireBilanFinSeance({ feedback: scenario.retour, historique: [] }),
+          exercices: scenario.exercices,
+          nomSeance: "Haut du corps — force",
+          photoDemonstration: scenario.photoDemonstration,
+        }),
+      );
+      return;
+    }
     racine.render(
       createElement(
         AppRouterContext.Provider,

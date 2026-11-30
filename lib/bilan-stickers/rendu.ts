@@ -6,6 +6,7 @@ import {
   HAUTEUR_STICKER,
   LARGEUR_STICKER,
   decouperTonnage,
+  formaterSeries,
   statistiquesSticker,
   type ModeleSticker,
   type StatistiqueSticker,
@@ -51,6 +52,14 @@ export interface FamillesPolices {
 
 export interface RessourcesSticker {
   polices: FamillesPolices;
+  /**
+   * Couleur d'accent des deux PNG (« #RRGGBB »), choisie dans
+   * `PALETTE_STICKER`. Absente : l'orange SETH validé. Elle remplace TOUT
+   * l'orange — surtitre, unité, équivalence, illustration, muscles
+   * sollicités, pastille de légende — et rien d'autre : blanc, gris et carte
+   * ne bougent pas.
+   */
+  accent?: string;
   urlLogo?: string;
   urlsAnatomie?: { front: string; back: string };
 }
@@ -138,6 +147,8 @@ export interface TexteRendu extends Rectangle {
 
 export interface RapportRendu {
   type: TypeSticker;
+  /** L'accent effectivement utilisé pour ce rendu. */
+  accent: string;
   carte: Rectangle;
   textes: TexteRendu[];
   logo: Rectangle;
@@ -257,13 +268,13 @@ function dessinerLogo(ctx: Ctx, logo: LogoVectoriel, x: number, y: number, haute
   return { x, y, l: logo.viewBox.largeur * echelle, h: hauteur };
 }
 
-function dessinerIllustration(ctx: Ctx, cle: CleIllustration, x: number, y: number, taille: number) {
+function dessinerIllustration(ctx: Ctx, cle: CleIllustration, x: number, y: number, taille: number, accent: string) {
   const echelle = taille / TAILLE_ILLUSTRATION;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(echelle, echelle);
   for (const forme of ILLUSTRATIONS[cle]) {
-    ctx.fillStyle = forme.teinte === "orange" ? COULEURS_STICKER.orange : COULEURS_STICKER.blanc;
+    ctx.fillStyle = forme.teinte === "orange" ? accent : COULEURS_STICKER.blanc;
     ctx.fill(new Path2D(forme.d), forme.evenodd ? "evenodd" : "nonzero");
   }
   ctx.restore();
@@ -293,6 +304,7 @@ async function silhouette(
   zones: readonly ZonePaths[],
   sollicitees: ReadonlySet<BodyZone>,
   protections: readonly EllipseProtegee[],
+  accent: string,
 ): Promise<{ canvas: HTMLCanvasElement; zonesColorees: BodyZone[] }> {
   const image = await chargerImage(url);
   const { width: l, height: h } = taille;
@@ -312,7 +324,7 @@ async function silhouette(
     for (let p = 0; p < l * h; p += 1) masque[p] = alpha[p * 4 + 3];
   }
 
-  const traitee = colorerSilhouette(source, masque, { orange: hexEnRgb(COULEURS_STICKER.orange) }, protections);
+  const traitee = colorerSilhouette(source, masque, { orange: hexEnRgb(accent) }, protections);
   const sortie = nouveauCanvas(l, h);
   const image2 = contexte2d(sortie).createImageData(l, h);
   image2.data.set(traitee.donnees);
@@ -333,7 +345,7 @@ function entete(ctx: Ctx, rapport: RapportRendu, logo: LogoVectoriel, polices: F
     famille: polices.texte,
     tailleMax: 22,
     largeurMax: CONTENU_L - rapport.logo.l - 32,
-    couleur: COULEURS_STICKER.orange,
+    couleur: rapport.accent,
     espacementEm: ESPACEMENT_LIBELLE,
     alignement: "droite",
   });
@@ -386,6 +398,52 @@ function ligneStatistiques(ctx: Ctx, rapport: RapportRendu, stats: StatistiqueSt
   return y + HAUTEUR_STATS;
 }
 
+/* Muscles dominants : « Dos ……… 12 séries », une ligne par muscle. */
+const LIGNE_MUSCLE = 58;
+function hauteurMuscles(modele: ModeleSticker): number {
+  const n = modele.dominantsSeries.length;
+  return n === 0 ? 0 : 24 + 18 + n * LIGNE_MUSCLE - 6;
+}
+
+function blocMuscles(ctx: Ctx, rapport: RapportRendu, modele: ModeleSticker, polices: FamillesPolices, y: number): number {
+  const n = modele.dominantsSeries.length;
+  if (n === 0) return y;
+  const x = CARTE_X + MARGE;
+  texte(ctx, rapport, n > 1 ? "MUSCLES DOMINANTS" : "MUSCLE DOMINANT", x, y, {
+    role: "muscles-libelle",
+    graisse: 500,
+    famille: polices.texte,
+    tailleMax: 24,
+    largeurMax: CONTENU_L,
+    couleur: COULEURS_STICKER.blancAttenue,
+    espacementEm: ESPACEMENT_LIBELLE,
+  });
+  modele.dominantsSeries.forEach((muscle, i) => {
+    const ligne = y + 24 + 18 + i * LIGNE_MUSCLE;
+    // Le nombre de séries d'abord, à droite : le nom prend la place qui reste.
+    const nombre = texte(ctx, rapport, formaterSeries(muscle.series), x + CONTENU_L, ligne + 4, {
+      role: `muscle-series-${i}`,
+      graisse: 700,
+      famille: polices.titre,
+      tailleMax: 44,
+      tailleMin: 32,
+      largeurMax: CONTENU_L / 2,
+      couleur: rapport.accent,
+      alignement: "droite",
+    });
+    texte(ctx, rapport, muscle.libelle, x, ligne, {
+      role: `muscle-nom-${i}`,
+      graisse: 700,
+      famille: polices.titre,
+      tailleMax: 52,
+      tailleMin: 34,
+      largeurMax: CONTENU_L - nombre.l - 32,
+      couleur: COULEURS_STICKER.blanc,
+    });
+  });
+  return y + hauteurMuscles(modele);
+}
+
 function separateur(ctx: Ctx, y: number) {
   ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
   ctx.fillRect(CARTE_X + MARGE, y, CONTENU_L, 2);
@@ -397,6 +455,7 @@ const HAUT_ENTETE = HAUTEUR_LOGO + 40 + 76;
 
 function hauteurCarteTonnage(modele: ModeleSticker): number {
   const stats = statistiquesSticker(modele, "tonnage").length > 0;
+  const muscles = modele.dominantsSeries.length > 0;
   return (
     MARGE +
     HAUT_ENTETE +
@@ -407,7 +466,10 @@ function hauteurCarteTonnage(modele: ModeleSticker): number {
     18 +
     28 +
     (modele.equivalence ? 16 + 44 : 0) +
-    (stats ? 52 + 2 + 40 + HAUTEUR_STATS : 0) +
+    (stats || muscles ? 52 + 2 + 40 : 0) +
+    (stats ? HAUTEUR_STATS : 0) +
+    (stats && muscles ? 40 : 0) +
+    (muscles ? hauteurMuscles(modele) : 0) +
     MARGE
   );
 }
@@ -423,7 +485,7 @@ function dessinerTonnage(ctx: Ctx, rapport: RapportRendu, modele: ModeleSticker,
 
   const cle: CleIllustration = modele.equivalence?.illustration ?? "neutre";
   const xIll = CARTE_X + (CARTE_L - TAILLE_ILLUSTRATION_RENDUE) / 2;
-  dessinerIllustration(ctx, cle, xIll, y, TAILLE_ILLUSTRATION_RENDUE);
+  dessinerIllustration(ctx, cle, xIll, y, TAILLE_ILLUSTRATION_RENDUE, rapport.accent);
   rapport.illustration = { cle, x: xIll, y, l: TAILLE_ILLUSTRATION_RENDUE, h: TAILLE_ILLUSTRATION_RENDUE };
   y += TAILLE_ILLUSTRATION_RENDUE + 36;
 
@@ -450,7 +512,7 @@ function dessinerTonnage(ctx: Ctx, rapport: RapportRendu, modele: ModeleSticker,
     ctx.fillStyle = COULEURS_STICKER.blanc;
     ctx.fillText(nombre, x0, base);
     police(ctx, 800, Math.round(tailleNombre * 0.5), polices.titre);
-    ctx.fillStyle = COULEURS_STICKER.orange;
+    ctx.fillStyle = rapport.accent;
     ctx.fillText(unite, x0 + ln + 18, base);
     rapport.textes.push({ role: "tonnage", texte: modele.tonnage, taille: tailleNombre, x: x0, y, l: total, h: HAUTEUR_TONNAGE });
     y += HAUTEUR_TONNAGE;
@@ -491,19 +553,22 @@ function dessinerTonnage(ctx: Ctx, rapport: RapportRendu, modele: ModeleSticker,
       tailleMax: 44,
       tailleMin: 30,
       largeurMax: CONTENU_L,
-      couleur: COULEURS_STICKER.orange,
+      couleur: rapport.accent,
       alignement: "centre",
     });
     y += 16 + 44;
   }
 
   const stats = statistiquesSticker(modele, "tonnage");
-  if (stats.length > 0) {
+  const muscles = modele.dominantsSeries.length > 0;
+  if (stats.length > 0 || muscles) {
     y += 52;
     separateur(ctx, y);
     y += 2 + 40;
-    ligneStatistiques(ctx, rapport, stats, polices, y);
   }
+  if (stats.length > 0) y = ligneStatistiques(ctx, rapport, stats, polices, y);
+  if (stats.length > 0 && muscles) y += 40;
+  blocMuscles(ctx, rapport, modele, polices, y);
 }
 
 const ECART_FIGURES = 56;
@@ -511,7 +576,10 @@ const HAUTEUR_LEGENDE = 28;
 
 function hauteurCarteAnatomie(modele: ModeleSticker): number {
   const stats = statistiquesSticker(modele, "anatomie").length > 0;
-  return MARGE + HAUT_ENTETE + (stats ? 40 + HAUTEUR_STATS : 0) + 48 + HAUTEUR_FIGURES + 40 + HAUTEUR_LEGENDE + MARGE;
+  const muscles = hauteurMuscles(modele);
+  return (
+    MARGE + HAUT_ENTETE + (stats ? 40 + HAUTEUR_STATS : 0) + 48 + HAUTEUR_FIGURES + 40 + (muscles ? muscles + 40 : 0) + HAUTEUR_LEGENDE + MARGE
+  );
 }
 
 async function dessinerAnatomie(
@@ -525,8 +593,8 @@ async function dessinerAnatomie(
   const urls = ressources.urlsAnatomie ?? ANATOMY_ASSETS;
   const sollicitees = new Set(modele.zonesSollicitees);
   const [face, dos] = await Promise.all([
-    silhouette(urls.front, ANATOMY_SIZES.front, FRONT_ZONES, sollicitees, PROTECTIONS_ANATOMIE.face),
-    silhouette(urls.back, ANATOMY_SIZES.back, BACK_ZONES, sollicitees, PROTECTIONS_ANATOMIE.dos),
+    silhouette(urls.front, ANATOMY_SIZES.front, FRONT_ZONES, sollicitees, PROTECTIONS_ANATOMIE.face, rapport.accent),
+    silhouette(urls.back, ANATOMY_SIZES.back, BACK_ZONES, sollicitees, PROTECTIONS_ANATOMIE.dos, rapport.accent),
   ]);
 
   const h = hauteurCarteAnatomie(modele);
@@ -552,6 +620,7 @@ async function dessinerAnatomie(
     { vue: "dos", x: x0 + lFace + ECART_FIGURES, y, l: lDos, h: HAUTEUR_FIGURES, zonesColorees: dos.zonesColorees },
   ];
   y += HAUTEUR_FIGURES + 40;
+  if (modele.dominantsSeries.length > 0) y = blocMuscles(ctx, rapport, modele, polices, y) + 40;
 
   // Légende : la couleur n'est jamais la seule porteuse du sens.
   const pastille = (x: number, couleur: string) => {
@@ -561,7 +630,7 @@ async function dessinerAnatomie(
     ctx.fill();
   };
   const xa = CARTE_X + MARGE;
-  pastille(xa, COULEURS_STICKER.orange);
+  pastille(xa, rapport.accent);
   const a = texte(ctx, rapport, "Sollicités", xa + 30, y + 1, {
     role: "legende-sollicites",
     graisse: 500,
@@ -595,8 +664,11 @@ export async function dessinerSticker(
   canvas.height = HAUTEUR_STICKER;
   const ctx = contexte2d(canvas);
   ctx.clearRect(0, 0, LARGEUR_STICKER, HAUTEUR_STICKER);
+  const accent = ressources.accent ?? COULEURS_STICKER.orange;
+  if (!/^#[0-9a-f]{6}$/i.test(accent)) throw new Error(`Couleur d'accent invalide : ${accent}`);
   const rapport: RapportRendu = {
     type,
+    accent,
     carte: { x: 0, y: 0, l: 0, h: 0 },
     textes: [],
     logo: { x: 0, y: 0, l: 0, h: 0 },

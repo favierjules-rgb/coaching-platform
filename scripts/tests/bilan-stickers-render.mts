@@ -11,7 +11,9 @@ import { construireBilanMusculaire, type ContexteMusculaire } from "../../lib/bi
 import {
   HAUTEUR_STICKER,
   LARGEUR_STICKER,
+  PALETTE_STICKER,
   construireModeleSticker,
+  formaterSeries,
   type ModeleSticker,
   type TypeSticker,
 } from "../../lib/bilan-stickers/modele";
@@ -199,6 +201,7 @@ async function preparer(page: Page) {
 interface Rendu {
   octets: Buffer;
   rapport: {
+    accent: string;
     carte: { x: number; y: number; l: number; h: number };
     textes: { role: string; texte: string; taille: number; x: number; y: number; l: number; h: number }[];
     logo: { x: number; y: number; l: number; h: number };
@@ -208,7 +211,7 @@ interface Rendu {
   };
 }
 
-async function rendre(page: Page, type: TypeSticker, modele: ModeleSticker): Promise<Rendu> {
+async function rendre(page: Page, type: TypeSticker, modele: ModeleSticker, accent?: string): Promise<Rendu> {
   const resultat = await page.evaluate(
     async ({ type, modele, ressources }) => {
       type Generateur = (t: string, m: unknown, r: unknown) => Promise<{ blob: Blob; rapport: unknown }>;
@@ -222,7 +225,7 @@ async function rendre(page: Page, type: TypeSticker, modele: ModeleSticker): Pro
       for (let i = 0; i < octets.length; i += 1) binaire += String.fromCharCode(octets[i]);
       return { base64: btoa(binaire), rapport };
     },
-    { type, modele, ressources: RESSOURCES },
+    { type, modele, ressources: accent ? { ...RESSOURCES, accent } : RESSOURCES },
   );
   return { octets: Buffer.from(resultat.base64, "base64"), rapport: resultat.rapport as Rendu["rapport"] };
 }
@@ -389,14 +392,41 @@ for (const type of ["tonnage", "anatomie"] as const) {
   });
 }
 
-await test("T1. tonnage : nom, chiffre, durée et deux muscles dominants affichés", async () => {
+/** Les lignes « muscle … séries » attendues, depuis le MODÈLE (donc depuis B2). */
+function lignesMuscles(rapport: Rendu["rapport"]) {
+  const roles = Object.fromEntries(rapport.textes.map((t) => [t.role, t.texte]));
+  return MODELE.dominantsSeries.map((_, i) => [roles[`muscle-nom-${i}`], roles[`muscle-series-${i}`]]);
+}
+const LIGNES_ATTENDUES = MODELE.dominantsSeries.map((m) => [m.libelle, formaterSeries(m.series)]);
+
+await test("T1. tonnage : nom, chiffre, DURÉE et muscles dominants AVEC leurs séries", async () => {
   const { rapport } = rendus.tonnage!;
   const roles = Object.fromEntries(rapport.textes.map((t) => [t.role, t.texte]));
   assert.equal(roles["nom-seance"], "FULL BODY FORCE — SEMAINE 3");
   assert.equal(roles.tonnage, MODELE.tonnage);
+  assert.equal(roles["stat-libelle-0"], "DURÉE");
   assert.equal(roles["stat-valeur-0"], MODELE.duree);
-  assert.equal(roles["stat-valeur-1"], MODELE.dominants.join(" · "));
-  assert.equal(MODELE.dominants.length, 2);
+  // Développé 3 séries → pectoraux 0,6 × 3 = 1,8 ; rowing 3 séries → dos 1,8.
+  assert.deepEqual(LIGNES_ATTENDUES, [
+    ["Pectoraux", "2 séries"],
+    ["Dos", "2 séries"],
+  ]);
+  assert.deepEqual(lignesMuscles(rapport), LIGNES_ATTENDUES);
+  assert.equal(roles["muscles-libelle"], "MUSCLES DOMINANTS");
+});
+
+await test("T1b. anatomie : tonnage, DURÉE et les mêmes muscles avec leurs séries", async () => {
+  const { rapport } = rendus.anatomie!;
+  const roles = Object.fromEntries(rapport.textes.map((t) => [t.role, t.texte]));
+  assert.equal(roles["stat-valeur-0"], MODELE.tonnage);
+  assert.equal(roles["stat-libelle-1"], "DURÉE");
+  assert.equal(roles["stat-valeur-1"], MODELE.duree);
+  assert.deepEqual(lignesMuscles(rapport), LIGNES_ATTENDUES);
+  // Le bloc muscles est SOUS les silhouettes, au-dessus de la légende.
+  const bas = rapport.figures[0].y + rapport.figures[0].h;
+  const nom = rapport.textes.find((t) => t.role === "muscle-nom-0")!;
+  const legende = rapport.textes.find((t) => t.role === "legende-sollicites")!;
+  assert.ok(nom.y > bas && nom.y < legende.y);
 });
 
 await test("T2. sous 300 kg : illustration NEUTRE, « Soulevé pendant la séance » seul", async () => {
@@ -464,6 +494,95 @@ await test("T5. tonnage non chiffrable : aucune valeur inventée", async () => {
   writeFileSync(join(SORTIE, "controle-tonnage-non-chiffrable.png"), octets);
   assert.equal(rapport.textes.find((t) => t.role === "tonnage")?.texte, "Tonnage non chiffrable");
   assert.ok(!rapport.textes.some((t) => /\d+ ?(kg|t)\b/.test(t.texte)));
+});
+
+/* ═══ Couleurs ═══ */
+
+/**
+ * Pixels opaques et saturés dont la couleur est un multiple de `hex` (même
+ * teinte, toute luminosité), à 10 près par canal.
+ */
+async function compterTeinte(page: Page, png: Buffer, r: { x: number; y: number; l: number; h: number }, hex: string): Promise<number> {
+  return page.evaluate(
+    async ({ base64, r, hex }) => {
+      const octets = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([octets], { type: "image/png" }), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+      const c = document.createElement("canvas");
+      c.width = image.width;
+      c.height = image.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true })!;
+      ctx.drawImage(image, 0, 0);
+      const d = ctx.getImageData(Math.round(r.x), Math.round(r.y), Math.round(r.l), Math.round(r.h)).data;
+      const a = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      const n2 = a[0] ** 2 + a[1] ** 2 + a[2] ** 2;
+      let compte = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 230) continue;
+        const p = [d[i], d[i + 1], d[i + 2]];
+        if (Math.max(...p) - Math.min(...p) < 60) continue;
+        const k = (p[0] * a[0] + p[1] * a[1] + p[2] * a[2]) / n2;
+        if (k < 0.35) continue;
+        if ([0, 1, 2].every((ch) => Math.abs(p[ch] - Math.min(255, a[ch] * k)) <= 10)) compte += 1;
+      }
+      return compte;
+    },
+    { base64: png.toString("base64"), r, hex },
+  );
+}
+
+/** Plus proche multiple de l'accent (relief conservé) : écart résiduel par canal. */
+function ecartALaTeinte(p: number[], hex: string): number {
+  const a = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const k = (p[0] * a[0] + p[1] * a[1] + p[2] * a[2]) / (a[0] ** 2 + a[1] ** 2 + a[2] ** 2);
+  return Math.max(...[0, 1, 2].map((c) => Math.abs(p[c] - Math.min(255, a[c] * k))));
+}
+
+await test("K1. les 8 couleurs : accent remplacé partout, blanc, gris et carte inchangés", async () => {
+  const modele = construireModeleSticker({ nomSeance: "Dos biceps", bilan: { ...BILAN, tonnageKg: 8_400 }, muscles: MUSCLES });
+  const reference = { tonnage: await rendre(page, "tonnage", modele), anatomie: await rendre(page, "anatomie", modele) };
+  const zone = (vue: 0 | 1, nom: string) => {
+    const z = (vue === 0 ? FRONT_ZONES : BACK_ZONES).filter((x) => x.zone === nom).flatMap((x) => x.paths);
+    return pointInterieur(page, z);
+  };
+  const [pecs, mollets] = [await zone(0, "pectoraux"), await zone(1, "mollets")];
+  const versSticker = (r: Rendu, vue: 0 | 1, [sx, sy]: [number, number]) => {
+    const f = r.rapport.figures[vue];
+    const t = vue === 0 ? { l: 396, h: 956 } : { l: 410, h: 958 };
+    return [f.x + (sx * f.l) / t.l, f.y + (sy * f.h) / t.h] as const;
+  };
+  const [pRefCarte, pRefMollets] = await pixels(page, reference.anatomie.octets, [
+    [reference.anatomie.rapport.carte.x + 24, reference.anatomie.rapport.carte.y + 300],
+    versSticker(reference.anatomie, 1, mollets),
+  ]);
+
+  for (const couleur of PALETTE_STICKER) {
+    const t = await rendre(page, "tonnage", modele, couleur.hex);
+    const a = await rendre(page, "anatomie", modele, couleur.hex);
+    writeFileSync(join(SORTIE, `couleur-${couleur.id}-tonnage.png`), t.octets);
+    writeFileSync(join(SORTIE, `couleur-${couleur.id}-anatomie.png`), a.octets);
+    assert.equal(t.rapport.accent, couleur.hex);
+    assert.equal(a.rapport.accent, couleur.hex);
+    // Format et transparence inchangés.
+    for (const r of [t, a]) assert.deepEqual(lireIhdr(r.octets), { largeur: 1080, hauteur: 1920, profondeur: 8, typeCouleur: 6 });
+
+    // Illustration : la partie accent prend la couleur choisie, le BLANC ne bouge pas.
+    const ill = t.rapport.illustration!;
+    const [refIll, ilCouleur] = [await region(page, reference.tonnage.octets, ill), await region(page, t.octets, ill)];
+    assert.equal(ilCouleur.blancs, refIll.blancs, `${couleur.nom} : le blanc de l'illustration a changé`);
+    // Muscles sollicités : la teinte choisie, relief compris.
+    const [pPecs, pMollets, pCarte] = await pixels(page, a.octets, [versSticker(a, 0, pecs), versSticker(a, 1, mollets), [a.rapport.carte.x + 24, a.rapport.carte.y + 300]]);
+    assert.ok(ecartALaTeinte(pPecs, couleur.hex) <= 14, `${couleur.nom} : pectoraux ${pPecs}`);
+    assert.deepEqual(pMollets, pRefMollets, `${couleur.nom} : mollets non sollicités modifiés`);
+    assert.deepEqual(pCarte, pRefCarte, `${couleur.nom} : fond de carte modifié`);
+    // Aucune trace de l'orange SETH quand une autre couleur est choisie.
+    if (couleur.id !== "orange-seth") {
+      for (const r of [t, a]) {
+        const restes = await compterTeinte(page, r.octets, r.rapport.carte, "#FF6B1A");
+        assert.equal(restes, 0, `${couleur.nom} : ${restes} pixels encore orange SETH`);
+      }
+    }
+    assert.ok((await compterTeinte(page, t.octets, t.rapport.carte, couleur.hex)) > 1500, `${couleur.nom} absent de la carte tonnage`);
+  }
 });
 
 /* ═══ Anatomie ═══ */
