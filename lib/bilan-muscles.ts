@@ -48,13 +48,28 @@ import type { AdminExerciseFeedbackEntry, MuscleGroup } from "@/types";
  * existe — à confirmer avec le coach.
  *
  * ────────────────────────────────────────────────────────────────────────
+ * DEUX CALCULS SÉPARÉS (règle définitive du 01/12/2026)
+ * ────────────────────────────────────────────────────────────────────────
+ * - TONNAGE : tonnage de la série × coefficient de tonnage (0,60 / 0,40,
+ *   `lib/coefficients-musculaires.ts`, fichier inchangé). Les secondaires
+ *   reçoivent leur part de TONNAGE, comme avant.
+ * - SÉRIES : chaque série réalisée compte 1 série pour le muscle PRINCIPAL,
+ *   et rien d'autre. Les muscles secondaires ne reçoivent AUCUNE série : ni
+ *   0,5, ni répartition, ni cumul indirect. Les coefficients du tonnage n'y
+ *   entrent jamais : c'était la cause de « 3 + 3 séries d'épaules = 5 ».
+ *
+ * ⚠️ LE PRINCIPAL EST LA PREMIÈRE PART rendue par `repartitionMusculaire` :
+ * c'est son contrat (« le PREMIER est le principal »), vérifié par les tests
+ * C1, C2, C4 et C6 de `scripts/tests/bilan-muscles.mts`.
+ *
+ * ────────────────────────────────────────────────────────────────────────
  * LE CLASSEMENT
  * ────────────────────────────────────────────────────────────────────────
- * Critère principal : le tonnage pondéré (tonnage de la série × coefficient).
- * Les séries non chiffrables (poids du corps, assisté…) n'ont pas de tonnage :
- * elles comptent en SÉRIES pondérées, qui départagent les ex aequo et
- * deviennent le critère quand AUCUNE série localisée n'est chiffrable.
- * Dernier départage : l'ordre fixe de `BODY_ZONES`, pour un résultat stable.
+ * Critère principal : les séries attribuées comme muscle PRINCIPAL.
+ * Ex aequo : le tonnage pondéré. Dernier départage : l'ordre fixe de
+ * `BODY_ZONES`, pour un résultat stable. Une zone qui n'a été que secondaire
+ * (0 série) n'est JAMAIS un muscle dominant et n'est pas colorée sur la
+ * silhouette ; elle reste dans `zones` pour son tonnage.
  *
  * Seules les 12 zones dessinées sur le schéma (`BODY_ZONES`) sont classées.
  * « cardio », « full-body » et « autre » ne désignent pas un muscle : leur
@@ -150,22 +165,37 @@ export interface ZoneSollicitee {
   zone: BodyZone;
   /** Tonnage pondéré attribué à la zone, en kg (non arrondi). */
   tonnageKg: number;
-  /** Séries pondérées attribuées à la zone (chiffrables ou non). */
+  /**
+   * Séries réalisées (chiffrables ou non) où la zone est le muscle PRINCIPAL.
+   * Nombre entier. 0 pour une zone seulement secondaire.
+   */
   series: number;
 }
 
-export type CritereClassement = "tonnage" | "series" | "aucun";
+export type CritereClassement = "series" | "aucun";
 
 export interface BilanMusculaire {
-  /** Toutes les zones sollicitées, de la plus à la moins sollicitée. */
+  /**
+   * Les zones qui ont reçu des séries (principal) ou du tonnage (principal ou
+   * secondaire), de la plus à la moins sollicitée.
+   */
   zones: ZoneSollicitee[];
-  /** Au plus DEUX zones : les premières du classement. */
+  /** Au plus `NOMBRE_DOMINANTS` zones, toutes avec au moins 1 série. */
   dominants: BodyZone[];
   critere: CritereClassement;
   /** Part du tonnage qui n'a pu être placée sur aucune zone. */
   tonnageNonLocaliseKg: number;
-  /** Séries pondérées non placées (aucune source, ou cardio/full-body/autre). */
+  /**
+   * Séries réalisées dont le muscle PRINCIPAL n'a pu être placé (aucune
+   * source, ou cardio/full-body/autre). Nombre entier.
+   * Invariant : Σ zones.series + seriesNonLocalisees = séries faites.
+   */
   seriesNonLocalisees: number;
+  /**
+   * Mentions de muscles SECONDAIRES hors des 12 zones (ex. « trapèzes ») :
+   * leur part de TONNAGE n'a pas pu être placée. Sans effet sur les séries.
+   */
+  secondairesNonLocalises: number;
   /** Séries retenues dont le tonnage n'est pas chiffrable. */
   seriesNonChiffrees: number;
   /**
@@ -188,7 +218,7 @@ function sourcesAZero(): Record<SourceMuscles, number> {
   } satisfies Record<SourceMuscles, number>;
 }
 
-export const NOMBRE_DOMINANTS = 2;
+export const NOMBRE_DOMINANTS = 3;
 
 /** Construit le bilan musculaire d'un retour de séance. */
 export function construireBilanMusculaire(
@@ -200,6 +230,7 @@ export function construireBilanMusculaire(
   const sources = sourcesAZero();
   let tonnageNonLocaliseKg = 0;
   let seriesNonLocalisees = 0;
+  let secondairesNonLocalises = 0;
   let seriesNonChiffrees = 0;
 
   for (const entry of series) {
@@ -213,41 +244,46 @@ export function construireBilanMusculaire(
       tonnageNonLocaliseKg += tonnage ?? 0;
       continue;
     }
-    for (const { groupe, coefficient } of parts) {
+    parts.forEach(({ groupe, coefficient }, rang) => {
+      const principal = rang === 0;
+      // TONNAGE : coefficient de tonnage, pour toutes les parts.
+      // SÉRIES : 1 pour le principal, rien pour les secondaires.
       if (!estZone(groupe)) {
-        seriesNonLocalisees += coefficient;
         tonnageNonLocaliseKg += (tonnage ?? 0) * coefficient;
-        continue;
+        if (principal) seriesNonLocalisees += 1;
+        else secondairesNonLocalises += 1;
+        return;
       }
       const zone = parZone.get(groupe) ?? { zone: groupe, tonnageKg: 0, series: 0 };
       zone.tonnageKg += (tonnage ?? 0) * coefficient;
-      zone.series += coefficient;
+      if (principal) zone.series += 1;
       parZone.set(groupe, zone);
-    }
+    });
   }
 
-  const zones = [...parZone.values()].filter((z) => z.series > 0);
-  const critere: CritereClassement = zones.some((z) => z.tonnageKg > 0) ? "tonnage" : zones.length > 0 ? "series" : "aucun";
+  // Une zone seulement secondaire au poids du corps n'a ni série ni tonnage :
+  // elle n'apporte rien et n'est pas listée.
+  const zones = [...parZone.values()].filter((z) => z.series > 0 || z.tonnageKg > 0);
+  const critere: CritereClassement = zones.some((z) => z.series > 0) ? "series" : "aucun";
   zones.sort(
     (a, b) =>
-      (critere === "tonnage" ? b.tonnageKg - a.tonnageKg : 0) ||
       b.series - a.series ||
+      b.tonnageKg - a.tonnageKg ||
       BODY_ZONES.indexOf(a.zone) - BODY_ZONES.indexOf(b.zone),
   );
 
-  // Un tonnage localisé nul ne domine rien quand le critère est le tonnage :
-  // une zone touchée seulement au poids du corps reste sur la silhouette,
-  // mais n'est pas annoncée comme muscle dominant devant une zone chargée.
-  const classables = critere === "tonnage" ? zones.filter((z) => z.tonnageKg > 0) : zones;
-
   return {
     zones,
-    dominants: classables.slice(0, NOMBRE_DOMINANTS).map((z) => z.zone),
+    dominants: zones
+      .filter((z) => z.series > 0)
+      .slice(0, NOMBRE_DOMINANTS)
+      .map((z) => z.zone),
     critere,
     tonnageNonLocaliseKg,
     seriesNonLocalisees,
+    secondairesNonLocalises,
     seriesNonChiffrees,
-    partiel: seriesNonLocalisees > 1e-9 || seriesNonChiffrees > 0,
+    partiel: seriesNonLocalisees > 0 || secondairesNonLocalises > 0 || seriesNonChiffrees > 0,
     sources,
   };
 }

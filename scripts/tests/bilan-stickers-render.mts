@@ -14,6 +14,7 @@ import {
   PALETTE_STICKER,
   construireModeleSticker,
   ligneMusclesDominants,
+  type DesignSticker,
   type ModeleSticker,
   type TypeSticker,
 } from "../../lib/bilan-stickers/modele";
@@ -202,6 +203,7 @@ interface Rendu {
   octets: Buffer;
   rapport: {
     accent: string;
+    design: string;
     carte: { x: number; y: number; l: number; h: number };
     textes: { role: string; texte: string; taille: number; x: number; y: number; l: number; h: number }[];
     logo: { x: number; y: number; l: number; h: number };
@@ -211,7 +213,7 @@ interface Rendu {
   };
 }
 
-async function rendre(page: Page, type: TypeSticker, modele: ModeleSticker, accent?: string): Promise<Rendu> {
+async function rendre(page: Page, type: TypeSticker, modele: ModeleSticker, accent?: string, design?: DesignSticker): Promise<Rendu> {
   const resultat = await page.evaluate(
     async ({ type, modele, ressources }) => {
       type Generateur = (t: string, m: unknown, r: unknown) => Promise<{ blob: Blob; rapport: unknown }>;
@@ -225,7 +227,7 @@ async function rendre(page: Page, type: TypeSticker, modele: ModeleSticker, acce
       for (let i = 0; i < octets.length; i += 1) binaire += String.fromCharCode(octets[i]);
       return { base64: btoa(binaire), rapport };
     },
-    { type, modele, ressources: accent ? { ...RESSOURCES, accent } : RESSOURCES },
+    { type, modele, ressources: { ...RESSOURCES, ...(accent ? { accent } : {}), ...(design ? { design } : {}) } },
   );
   return { octets: Buffer.from(resultat.base64, "base64"), rapport: resultat.rapport as Rendu["rapport"] };
 }
@@ -405,8 +407,13 @@ await test("T1. tonnage : nom, chiffre, DURÉE et muscles dominants AVEC leurs s
   assert.equal(roles.tonnage, MODELE.tonnage);
   assert.equal(roles["stat-libelle-0"], "DURÉE");
   assert.equal(roles["stat-valeur-0"], MODELE.duree);
-  // Développé 3 séries → pectoraux 0,6 × 3 = 1,8 ; rowing 3 séries → dos 1,8.
-  assert.equal(LIGNE_ATTENDUE, "2 Pectoraux / 2 Dos");
+  // Règle définitive du 01/12/2026 : 1 série par série réalisée, au muscle
+  // PRINCIPAL seul. Développé, squat, rowing : 3 séries chacun → pectoraux 3,
+  // quadriceps 3, dos 3 (triceps, épaules, fessiers, biceps : 0) ; ex aequo
+  // départagés au tonnage pondéré : pectoraux 2400 × 0,6 = 1440 ; dos
+  // 2100 × 0,6 = 1260 ; quadriceps 1800 × 0,6 = 1080.
+  // ⚠️ Attendu modifié le 01/12/2026 : avant, « 2 Pectoraux / 2 Dos ».
+  assert.equal(LIGNE_ATTENDUE, "3 Pectoraux / 3 Dos / 3 Quadriceps");
   assert.deepEqual(ligneMuscles(rapport), [LIGNE_ATTENDUE], "une SEULE ligne");
   assert.equal(roles["muscles-libelle"], "MUSCLES DOMINANTS");
 });
@@ -494,7 +501,10 @@ await test("T5. tonnage non chiffrable : aucune valeur inventée", async () => {
 
 await test("T6. ligne des muscles : 2 et 3 muscles, noms longs, les deux cartes — une ligne, aucun « série », rien ne déborde", async () => {
   const cas: { nom: string; dominants: { libelle: string; series: number }[] }[] = [
-    { nom: "deux", dominants: [{ libelle: "Dos", series: 5.2 }, { libelle: "Triceps", series: 5.6 }] },
+    // ⚠️ Entrées entières depuis le 01/12/2026 (l'affichage n'arrondit plus) ; avant 5,2 / 5,6.
+    { nom: "deux", dominants: [{ libelle: "Dos", series: 5 }, { libelle: "Triceps", series: 6 }] },
+    // Demi-séries : montrées telles quelles, jamais arrondies.
+    { nom: "demi-series", dominants: [{ libelle: "Épaules", series: 1.5 }, { libelle: "Biceps", series: 2.5 }, { libelle: "Dos", series: 1 }] },
     {
       nom: "trois-longs",
       dominants: [
@@ -533,6 +543,7 @@ await test("T6. ligne des muscles : 2 et 3 muscles, noms longs, les deux cartes 
       const l = lignes[0];
       if (c.nom === "extreme") assert.ok(l.texte.endsWith("…"), l.texte);
       else assert.equal(l.texte, ligneMusclesDominants(c.dominants));
+      if (c.nom === "demi-series") assert.equal(l.texte, "1,5 Épaules / 2,5 Biceps / 1 Dos");
       // Réduite au PLUS GRAND corps qui tient (36 px mesuré), pas d'un coup au minimum.
       if (c.nom === "reduite") assert.ok(l.taille < 52 && l.taille > 30, `corps ${l.taille}`);
       assert.ok(!rapport.textes.some((t) => /s[ée]rie/i.test(t.texte)), `${c.nom}/${type} : « série » présent`);
@@ -719,13 +730,139 @@ await test("A5. les silhouettes sont entières et dans la carte, côte à côte"
   assert.ok(Math.abs(face.y - dos.y) < 0.5 && Math.abs(face.h - dos.h) < 0.5, "même hauteur, même ligne");
 });
 
+
+/* ═══ Design TRANSPARENT — mêmes informations, sans panneau ═══ */
+
+/** Compose le PNG sur un fond uni (dans le navigateur) et compte les pixels sombres d'une région. */
+async function sombresSurFond(page: Page, png: Buffer, fond: string, r: { x: number; y: number; l: number; h: number }): Promise<number> {
+  return page.evaluate(
+    async ({ base64, fond, r }) => {
+      const octets = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([octets], { type: "image/png" }));
+      const c = document.createElement("canvas");
+      c.width = 1080;
+      c.height = 1920;
+      const ctx = c.getContext("2d", { willReadFrequently: true })!;
+      ctx.fillStyle = fond;
+      ctx.fillRect(0, 0, 1080, 1920);
+      ctx.drawImage(image, 0, 0);
+      const d = ctx.getImageData(Math.round(r.x), Math.round(r.y), Math.round(r.l), Math.round(r.h)).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2] < 110) n += 1;
+      return n;
+    },
+    { base64: png.toString("base64"), fond, r },
+  );
+}
+
+const rendusTransparents: Partial<Record<TypeSticker, Rendu>> = {};
+
+for (const type of ["tonnage", "anatomie"] as const) {
+  await test(`V1-${type}. transparent : PNG réel 1080 × 1920, RGBA 8 bits (canal alpha)`, async () => {
+    const rendu = await rendre(page, type, MODELE, undefined, "transparent");
+    rendusTransparents[type] = rendu;
+    writeFileSync(join(SORTIE, `sticker-${type}-transparent.png`), rendu.octets);
+    assert.equal(rendu.rapport.design, "transparent");
+    assert.equal(rendus[type]!.rapport.design, "carte", "le design par défaut reste la carte");
+    assert.deepEqual(lireIhdr(rendu.octets), { largeur: LARGEUR_STICKER, hauteur: HAUTEUR_STICKER, profondeur: 8, typeCouleur: 6 });
+  });
+
+  await test(`V2-${type}. transparent : AUCUN panneau — là où la carte était grise, alpha = 0`, async () => {
+    const t = rendusTransparents[type]!;
+    const c = t.rapport.carte;
+    assert.deepEqual(c, rendus[type]!.rapport.carte, "même gabarit");
+    const point: [number, number] = [c.x + 24, c.y + c.h / 2];
+    const [avecCarte] = await pixels(page, rendus[type]!.octets, [point]);
+    const [sansCarte] = await pixels(page, t.octets, [point]);
+    assert.ok(avecCarte[3] >= 140, `témoin : la carte est bien là dans le design d'origine (${avecCarte[3]})`);
+    assert.equal(sansCarte[3], 0, `pixel de panneau ${sansCarte}`);
+    // La marge gauche ENTIÈRE de la carte (16 px, loin de tout contenu) : rien.
+    const marge = await region(page, t.octets, { x: c.x, y: c.y, l: 16, h: c.h });
+    assert.equal(marge.transparents, marge.total, `${marge.total - marge.transparents} pixels non transparents dans la marge`);
+    // Hors du gabarit, comme pour la carte : tout est transparent.
+    const dessus = await region(page, t.octets, { x: 0, y: 0, l: LARGEUR_STICKER, h: c.y - 2 });
+    assert.equal(dessus.transparents, dessus.total);
+    // Et dans le gabarit, la majorité des pixels est transparente (carte : aucun).
+    const dedans = await region(page, t.octets, c);
+    const dedansCarte = await region(page, rendus[type]!.octets, c);
+    assert.ok(dedans.transparents / dedans.total > 0.4, `${Math.round((100 * dedans.transparents) / dedans.total)} % transparents`);
+    assert.ok(dedansCarte.transparents / dedansCarte.total < 0.02, "témoin : la carte d'origine couvre son gabarit");
+  });
+
+  await test(`V3-${type}. transparent : MÊMES informations, mêmes places que la carte`, async () => {
+    const a = rendus[type]!.rapport;
+    const b = rendusTransparents[type]!.rapport;
+    assert.deepEqual(b.textes, a.textes);
+    assert.deepEqual(b.logo, a.logo);
+    assert.deepEqual(b.illustration, a.illustration);
+    assert.deepEqual(b.figures, a.figures);
+    assert.equal(b.accent, a.accent);
+  });
+
+  await test(`V4-${type}. transparent : couleurs d'accent et blancs conservés`, async () => {
+    const a = rendus[type]!;
+    const b = rendusTransparents[type]!;
+    const zone = type === "tonnage" ? a.rapport.illustration! : a.rapport.figures[0];
+    const accentA = await compterTeinte(page, a.octets, zone, a.rapport.accent);
+    const accentB = await compterTeinte(page, b.octets, zone, b.rapport.accent);
+    assert.ok(accentA > 500, `témoin accent ${accentA}`);
+    assert.ok(accentB >= accentA * 0.97, `accent : ${accentB} contre ${accentA}`);
+    const nom = a.rapport.textes.find((t) => t.role === "nom-seance")!;
+    const blancA = await region(page, a.octets, nom);
+    const blancB = await region(page, b.octets, nom);
+    assert.ok(blancB.blancs >= blancA.blancs * 0.97, `blancs : ${blancB.blancs} contre ${blancA.blancs}`);
+  });
+
+  await test(`V5-${type}. transparent : LISIBLE sur une photo blanche — l'ombre détoure le texte blanc`, async () => {
+    const t = rendusTransparents[type]!;
+    for (const role of ["nom-seance", "muscles-ligne"]) {
+      const boite = t.rapport.textes.find((x) => x.role === role)!;
+      const r = { x: boite.x - 8, y: boite.y - 8, l: boite.l + 16, h: boite.h + 16 };
+      const sombres = await sombresSurFond(page, t.octets, "#ffffff", r);
+      // Sans ombre, un texte blanc sur fond blanc ne laisse AUCUN pixel sombre.
+      // Seuil 2 % de la boîte : mesuré à 0,5 % avec les deux seules premières
+      // ombres (libellés illisibles à l'œil), ≈ 5 % avec les trois.
+      assert.ok(sombres > 0.02 * r.l * r.h, `${role} : ${sombres} pixels sombres sur ${Math.round(r.l * r.h)}`);
+    }
+  });
+}
+
+await test("V6. transparent, TROIS muscles réels (S5) : une ligne, rien ne déborde, sur les deux cartes", async () => {
+  const modele = {
+    ...MODELE,
+    dominantsSeries: [
+      { libelle: "Biceps", series: 5 },
+      { libelle: "Dos", series: 4 },
+      { libelle: "Pectoraux", series: 4 },
+    ],
+  };
+  for (const design of ["carte", "transparent"] as const) {
+    for (const type of ["tonnage", "anatomie"] as const) {
+      const { rapport, octets } = await rendre(page, type, modele, undefined, design);
+      writeFileSync(join(SORTIE, `trois-muscles-${type}-${design}.png`), octets);
+      const [l] = rapport.textes.filter((t) => t.role === "muscles-ligne");
+      assert.equal(l.texte, "5 Biceps / 4 Dos / 4 Pectoraux");
+      assert.ok(l.taille >= 44, `${type}/${design} : corps ${l.taille} (lisible)`);
+      const c = rapport.carte;
+      assert.ok(l.x >= c.x + 64 - 0.5 && l.x + l.l <= c.x + c.l - 64 + 0.5, `${type}/${design} : déborde`);
+      sansChevauchement(rapport.textes);
+    }
+  }
+});
+
 /* ═══ Aperçus : damier et photographie de démonstration ═══ */
 
 const PHOTO = "/brand/backgrounds/programmes.webp";
 
 await test("D1. aperçus sur damier et sur photo — la photo n'entre JAMAIS dans le PNG", async () => {
-  for (const type of ["tonnage", "anatomie"] as const) {
-    const rendu = rendus[type]!;
+  for (const [type, design] of [
+    ["tonnage", "carte"],
+    ["anatomie", "carte"],
+    ["tonnage", "transparent"],
+    ["anatomie", "transparent"],
+  ] as const) {
+    const rendu = design === "carte" ? rendus[type]! : rendusTransparents[type]!;
+    const suffixe = design === "carte" ? "" : "-transparent";
     const empreinte = sha(rendu.octets);
     const apercus = await page.evaluate(
       async ({ base64, photo }) => {
@@ -759,8 +896,8 @@ await test("D1. aperçus sur damier et sur photo — la photo n'entre JAMAIS dan
       },
       { base64: rendu.octets.toString("base64"), photo: PHOTO },
     );
-    writeFileSync(join(SORTIE, `apercu-${type}-damier.png`), Buffer.from(apercus.damier, "base64"));
-    writeFileSync(join(SORTIE, `apercu-${type}-photo.png`), Buffer.from(apercus.surPhoto, "base64"));
+    writeFileSync(join(SORTIE, `apercu-${type}${suffixe}-damier.png`), Buffer.from(apercus.damier, "base64"));
+    writeFileSync(join(SORTIE, `apercu-${type}${suffixe}-photo.png`), Buffer.from(apercus.surPhoto, "base64"));
     // Le sticker est intact, et son coin est toujours transparent : la photo
     // n'a été posée QUE dans l'aperçu.
     assert.equal(sha(rendu.octets), empreinte);
