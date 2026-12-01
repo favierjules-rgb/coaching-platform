@@ -85,6 +85,8 @@ export type EtatSession<U> =
   | { etat: "indisponible"; nature: NatureErreur };
 
 interface ErreurAuthObservee {
+  /** `AuthError.name` — « AuthSessionMissingError », « AuthApiError »… */
+  name?: unknown;
   code?: unknown;
   status?: unknown;
   message?: unknown;
@@ -111,6 +113,48 @@ export function classerEtatSession<U>(lecture: {
 
   const e = error as ErreurAuthObservee;
   const code = typeof e.code === "string" ? e.code : "";
+
+  /*
+   * ⚠️ « PAS DE SESSION » N'EST PAS UNE PANNE — CORRECTIF DU 01/12/2026.
+   *
+   * Avant ce passage, l'absence pure et simple de session était classée
+   * `indisponible`, et la garde envoyait l'utilisateur sur
+   * /acces-indisponible au lieu de /connexion. Cet écran n'offrant aucune
+   * issue vers le formulaire, il n'en sortait plus. C'est le défaut rapporté
+   * en production après la mise en ligne du lot 2.
+   *
+   * ⚠️ LA CAUSE EST LA FORME DE L'ERREUR, MESURÉE DANS @supabase/auth-js
+   * 2.110.0, dist/main/lib/errors.js l.115-118 :
+   *
+   *     super('Auth session missing!', 'AuthSessionMissingError', 400, undefined)
+   *
+   * `status` vaut 400 et `code` vaut **undefined**. Aucun code connu à
+   * reconnaître, donc, et `classerErreur` range tout `status >= 400` autre
+   * que 401 et 403 dans « serveur » — c'est-à-dire « panne ». Le cas le plus
+   * banal qui soit, personne n'est connecté, prenait le chemin de l'incident.
+   *
+   * GoTrueClient.js l.2628 confirme que l'erreur est RENDUE, pas jetée :
+   * `return { data: { user: null }, error: new AuthSessionMissingError() }`.
+   * `lireSession` attrape aussi les jets, et les deux chemins arrivent ici.
+   *
+   * ⚠️ POURQUOI LE NOM, ET PAS LE MESSAGE NI LE STATUT.
+   *   · le STATUT seul dirait « tout 400 vaut absente » — une vraie panne
+   *     déconnecterait alors les élèves, ce que l'état `indisponible` existe
+   *     précisément pour éviter ;
+   *   · le MESSAGE est de la prose anglaise, susceptible de changer ;
+   *   · le NOM est l'identité que le SDK expose lui-même, par son propre
+   *     `isAuthSessionMissingError`, qui teste `error.name`.
+   *
+   * On ne l'importe pas : ce module est PUR, il ne dépend d'aucun SDK. Le
+   * contrôle HOTFIX-01 de scripts/tests/acces-indisponible.mts scelle en
+   * revanche la forme réelle de l'erreur du paquet installé, et rougira si
+   * une version future lui donne un code.
+   */
+  const nom = typeof e.name === "string" ? e.name : "";
+  if (nom === "AuthSessionMissingError") {
+    return { etat: "absente" };
+  }
+
   if (estCodeSessionPerdue(code)) {
     return { etat: "expiree", code };
   }

@@ -1,41 +1,109 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 
 import { PaymentResultCard } from "@/components/shared/PaymentResultCard";
+import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 /**
  * Contenu de /acces-indisponible — l'écran d'une PANNE, pas d'un refus
- * commercial.
+ * d'abonnement. Il ne doit donc rien affirmer sur la formule de l'élève.
  *
- * ⚠️ POURQUOI UN ÉCRAN DE PLUS, ET POURQUOI IL NE DIT PAS LA MÊME CHOSE.
- * `/acces-limite` affirme quelque chose sur le compte de l'élève : « votre
- * accès sera activé après validation de votre abonnement », et, sans formule
- * attribuée, « aucune formule attribuée pour le moment ». Ces phrases sont
- * vraies quand elles découlent d'une lecture réussie. Le 18/10, 34 élèves en
- * ACCÈS MANUEL AUTORISÉ les ont lues parce qu'un privilège de colonne
- * empêchait de lire leur mode de facturation : le produit leur a affirmé une
- * chose fausse sur leur propre abonnement, pendant une journée.
+ * ════════════════════════════════════════════════════════════════════════
+ * ⚠️ CET ÉCRAN ÉTAIT UN CUL-DE-SAC, ET IL L'EST RESTÉ JUSQU'AU 01/12/2026
+ * ════════════════════════════════════════════════════════════════════════
+ * Trois défauts tenaient l'utilisateur enfermé, et ils se renforçaient :
  *
- * Ici, le contenu protégé reste fermé — on n'accorde rien sur une panne —
- * mais le message dit ce qui se passe réellement et propose de réessayer.
- * Aucune mention de formule, aucune mention d'abonnement : on ne sait pas,
- * donc on n'affirme rien.
+ *  1. UN RÉESSAI QUI NE VÉRIFIAIT RIEN. `router.refresh()` rejouait le rendu
+ *     de /acces-indisponible — une page qui, à l'époque, ne posait AUCUNE
+ *     question au serveur. Le bouton tournait et réaffichait le même mur.
+ *     La page relit désormais la session ; le réessai a enfin un objet.
+ *
+ *  2. UN RETOUR VISUEL MENSONGER. Le bouton se rallumait au bout d'un
+ *     minuteur aveugle de 4 000 ms, que la vérification ait réussi, échoué
+ *     ou jamais eu lieu. L'attente suit maintenant la vraie transition
+ *     serveur, et un échec est DIT.
+ *
+ *  3. AUCUNE ISSUE. Le seul lien pointait vers /profil, que la même garde
+ *     renvoyait aussitôt ici : une boucle. L'issue va maintenant vers
+ *     /connexion, et elle efface d'abord la session LOCALE — sans quoi un
+ *     cookie que le serveur ne sait plus lire pourrait laisser l'utilisateur
+ *     exactement où il était.
+ *
+ * ⚠️ LA DÉCONNEXION EST `scope: "local"`, ET CE N'EST PAS UN DÉTAIL. Une
+ * déconnexion globale part sur le réseau — justement ce qui est en panne —
+ * et invaliderait au passage la session sur les AUTRES appareils de l'élève
+ * à cause d'un incident sur celui-ci. La locale efface le stockage du
+ * navigateur, et c'est tout ce dont on a besoin pour repartir du formulaire.
  */
-export function AccessUnavailableContent() {
+interface AccessUnavailableContentProps {
+  /**
+   * `panne` : la lecture a échoué, l'écran dit l'incident.
+   * `retabli` : la lecture repasse — on le dit, et on laisse PARTIR d'un
+   * geste. ⚠️ ON NE REDIRIGE PAS AUTOMATIQUEMENT : entre cet écran et une
+   * garde encore instable, une redirection automatique ferait l'aller-retour
+   * à l'écran de l'utilisateur. Un clic vaut mieux qu'un clignotement.
+   */
+  etat?: "panne" | "retabli";
+  /** Où repartir quand c'est rétabli. Décidé côté serveur, par le rôle lu. */
+  destination?: string;
+}
+
+export function AccessUnavailableContent({
+  etat = "panne",
+  destination = "/connexion",
+}: AccessUnavailableContentProps) {
   const router = useRouter();
-  const [reessai, setReessai] = useState(false);
+  const [enCours, demarrerVerification] = useTransition();
+  const [tentatives, setTentatives] = useState(0);
+  const [deconnexionEnCours, setDeconnexionEnCours] = useState(false);
 
   function handleReessayer() {
-    setReessai(true);
-    // `refresh()` rejoue le rendu serveur, donc la garde et la lecture du
-    // mode de facturation : si la panne est passée, l'élève repart sur son
-    // contenu sans avoir à se reconnecter.
-    router.refresh();
-    window.setTimeout(() => setReessai(false), 4000);
+    setTentatives((n) => n + 1);
+    demarrerVerification(() => {
+      router.refresh();
+    });
+  }
+
+  async function handleRetourConnexion() {
+    setDeconnexionEnCours(true);
+    try {
+      // ⚠️ LE CLIENT PEUT ÊTRE `null` : `createSupabaseBrowserClient` rend
+      // `null` quand les variables d'environnement manquent. Pas de session
+      // à effacer dans ce cas — on navigue, simplement.
+      await createSupabaseBrowserClient()?.auth.signOut({ scope: "local" });
+    } catch {
+      // ⚠️ UN ÉCHEC DE DÉCONNEXION NE DOIT PAS RETENIR L'UTILISATEUR. C'est
+      // tout l'objet de cet écran : il s'affiche parce que quelque chose ne
+      // répond pas. On navigue quand même — le formulaire de connexion
+      // écrasera de toute façon la session au prochain succès.
+    }
+    router.push("/connexion");
+  }
+
+  // L'échec n'est affiché qu'APRÈS une tentative réellement terminée, et
+  // seulement si l'écran est encore celui de la panne. Mesuré sur la
+  // transition, pas sur un délai.
+  const echecVisible = etat === "panne" && tentatives > 0 && !enCours;
+
+  if (etat === "retabli") {
+    return (
+      <PaymentResultCard
+        icon={CheckCircle2}
+        title="Accès rétabli"
+        message="Vos droits d'accès ont bien été vérifiés. Vous pouvez reprendre où vous en étiez."
+      >
+        <Link
+          href={destination}
+          className="border border-primary bg-primary px-4 py-3 text-center text-xs font-bold uppercase tracking-widest text-primary-foreground transition-colors hover:bg-primary-hover"
+        >
+          Revenir à l&apos;application
+        </Link>
+      </PaymentResultCard>
+    );
   }
 
   return (
@@ -48,18 +116,27 @@ export function AccessUnavailableContent() {
       <button
         type="button"
         onClick={handleReessayer}
-        disabled={reessai}
+        disabled={enCours}
         className="border border-primary bg-primary px-4 py-3 text-center text-xs font-bold uppercase tracking-widest text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
       >
-        {reessai ? "Nouvelle tentative…" : "Réessayer"}
+        {enCours ? "Vérification en cours…" : "Réessayer"}
       </button>
 
-      <Link
-        href="/profil"
-        className="border border-border px-4 py-3 text-center text-xs uppercase tracking-widest text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+      {echecVisible ? (
+        <p role="status" className="text-xs leading-relaxed text-amber-400" data-etat="reessai-echoue">
+          La vérification a de nouveau échoué ({tentatives} tentative
+          {tentatives > 1 ? "s" : ""}). Vous pouvez revenir à la connexion.
+        </p>
+      ) : null}
+
+      <button
+        type="button"
+        onClick={() => void handleRetourConnexion()}
+        disabled={deconnexionEnCours}
+        className="border border-border px-4 py-3 text-center text-xs uppercase tracking-widest text-muted-foreground transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
       >
-        Retour à mon profil
-      </Link>
+        {deconnexionEnCours ? "Retour à la connexion…" : "Revenir à la connexion"}
+      </button>
 
       <p className="text-xs leading-relaxed text-muted-foreground">
         Si le problème persiste, prévenez votre coach : l&apos;incident est journalisé de notre côté.
