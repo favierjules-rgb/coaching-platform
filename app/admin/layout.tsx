@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { AdminShell } from "@/components/admin/AdminShell";
 import { SessionProvider } from "@/components/auth/SessionProvider";
+import { TirerPourActualiser } from "@/components/pwa/TirerPourActualiser";
 import { requireAdminOrCoach } from "@/lib/supabase/guards";
 
 export default async function AdminAreaLayout({ children }: { children: ReactNode }) {
@@ -14,7 +15,14 @@ export default async function AdminAreaLayout({ children }: { children: ReactNod
   */
   return (
     <SessionProvider>
-      <AdminShell>{children}</AdminShell>
+      {/*
+        Le même geste côté coach : un coach consulte son planning depuis un
+        téléphone exactement comme un élève. Le registre enveloppe les pages
+        pour la même raison que dans l'espace élève.
+      */}
+      <TirerPourActualiser>
+        <AdminShell>{children}</AdminShell>
+      </TirerPourActualiser>
     </SessionProvider>
   );
 }

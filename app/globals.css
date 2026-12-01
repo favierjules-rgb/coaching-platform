@@ -287,10 +287,16 @@ html {
  * séance continuent de fonctionner. `.rail-seance` garde par ailleurs son
  * `touch-action: pan-x pan-y` déclaré plus bas, qui n'est pas touché ici.
  *
- * Aucun JavaScript n'intervient : pas de `preventDefault` sur `touchstart`,
- * `touchmove` ou `touchend`, pas d'écouteur global, pas de zoom maison. Le
- * dépôt n'en contenait aucun avant ce chantier — vérifié à l'audit — et il
- * n'en contient toujours aucun.
+ * ⚠️ CETTE PHRASE A ÉTÉ CORRIGÉE LE 01/12/2026, ET LE FAIT A CHANGÉ. Elle
+ * disait « aucun écouteur global ». Il en existe désormais QUATRE, posés par
+ * `components/pwa/TirerPourActualiser.tsx` : `touchstart`, `touchmove`,
+ * `touchend`, `touchcancel`. Ce qui n'a PAS changé, et qui était la raison
+ * d'être de la règle : ils sont tous `{ passive: true }`, et il n'y a nulle
+ * part de `preventDefault` tactile, de `touch-action: none`, ni d'échelle
+ * forcée en JavaScript. Un écouteur passif ne peut pas annuler l'événement —
+ * le navigateur le lui refuse : le défilement, l'élasticité de fin de course
+ * et le pincement restent intacts. `pwa-echelle-affichage.mts` (E19) vérifie
+ * cette exception, fichier par fichier, au lieu de l'interdire en bloc.
  */
 button,
 a[href],
@@ -301,6 +307,48 @@ input,
 textarea,
 select {
   touch-action: manipulation;
+}
+
+
+/*
+ * ────────────────────────────────────────────────────────────────────────────
+ * L'INDICATEUR DE « TIRER POUR ACTUALISER »
+ * ────────────────────────────────────────────────────────────────────────────
+ * ⚠️ `position: fixed` SUR CE SEUL BLOC, jamais sur `html` ni `body` : la
+ * règle E20 de `pwa-echelle-affichage.mts` l'interdit sur la racine, et elle a
+ * raison — ce serait supprimer le défilement au lieu d'ajouter un geste.
+ *
+ * ⚠️ `pointer-events: none` N'EST PAS DÉCORATIF. L'indicateur se superpose au
+ * sommet de la page, là où se trouvent le bouton de menu et le bandeau
+ * collant : sans cette ligne, il intercepterait leurs clics pendant qu'il est
+ * visible.
+ *
+ * Aucune transition sur `transform` : la position SUIT le doigt, et une
+ * transition la ferait traîner derrière lui. L'opacité, elle, est pilotée en
+ * ligne par l'avancement du geste.
+ */
+.tirer-pour-actualiser {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 0.25rem);
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: -1.25rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 9999px;
+  background-color: color-mix(in oklab, var(--color-card) 90%, transparent);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+  transition: opacity 120ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tirer-pour-actualiser {
+    transition: none;
+  }
 }
 
 

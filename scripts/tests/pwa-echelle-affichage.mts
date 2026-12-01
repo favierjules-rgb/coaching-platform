@@ -113,6 +113,27 @@ function cssSansCommentaires(source: string): string {
 }
 const CODE_CSS = cssSansCommentaires(CSS);
 
+/**
+ * Retire les commentaires d'un source TypeScript/JavaScript.
+ *
+ * ⚠️ DÉFAUT MESURÉ LE 01/12/2026, SUR CE FICHIER MÊME. « aucun preventDefault
+ * dans l'exception » rougissait alors que le code n'en contient aucun : le mot
+ * se trouvait dans le COMMENTAIRE qui explique pourquoi il n'y en a pas. Une
+ * assertion négative lue sur la prose d'un fichier qui documente son abstention
+ * ne peut que mentir. Même parade que `cssSansCommentaires` juste au-dessus, et
+ * que `sansCommentairesSql` dans `calendrier-contraintes-lot1.mts`.
+ */
+function codeSansCommentaires(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .split("\n")
+    .filter((ligne) => {
+      const t = ligne.trim();
+      return !t.startsWith("//") && !t.startsWith("*");
+    })
+    .join("\n");
+}
+
 /** Tous les fichiers source du dépôt, hors dépendances et artefacts. */
 function fichiersSource(): string[] {
   const trouves: string[] = [];
@@ -401,19 +422,73 @@ test("E18. une stratégie `text-size-adjust` cohérente et préfixée", () => {
  * V. CE QUI NE DOIT PAS AVOIR ÉTÉ FAIT
  * ════════════════════════════════════════════════════════════════════════ */
 
+/**
+ * ⚠️ RÈGLE RESSERRÉE LE 01/12/2026, PAS LEVÉE — ET VOICI LA NÉCESSITÉ.
+ *
+ * E19 interdisait TOUT écouteur `touch*` dans le dépôt. Ce que la règle
+ * protégeait, son propre titre le dit : les HACKS ANTI-ZOOM —
+ * `preventDefault` sur `touchmove`, `touch-action: none`, échelle forcée en
+ * JavaScript. Tout ce qui confisque un geste du navigateur.
+ *
+ * Le geste « tirer pour actualiser » (lot 3) a besoin de LIRE les événements
+ * tactiles, et de rien d'autre. Deux voies existaient pour contourner la
+ * règle sans la toucher : employer `pointer*` au lieu de `touch*`, ou déduire
+ * le geste du défilement négatif que WebKit rend pendant l'élasticité. La
+ * première n'aurait été qu'un détour par un autre nom d'événement ; la
+ * seconde repose sur un comportement que CE DÉPÔT NE PEUT PAS MESURER
+ * (Chromium seul est disponible ici). Dans les deux cas on aurait évité la
+ * règle au lieu de la poser correctement.
+ *
+ * La règle est donc nommée au lieu d'être globale, et elle EXIGE DAVANTAGE de
+ * l'exception qu'elle n'exigeait de l'interdiction :
+ *
+ *   • un seul fichier a le droit d'écouter le tactile, et il est écrit ici ;
+ *   • ses écouteurs doivent être `{ passive: true }` — un écouteur passif ne
+ *     PEUT PAS annuler l'événement, le navigateur le lui refuse ;
+ *   • il ne doit contenir aucun `preventDefault` ;
+ *   • il doit désinscrire ce qu'il inscrit.
+ *
+ * L'interdiction reste entière partout ailleurs, `gesture*` et échelle forcée
+ * comprises, pour l'exception elle-même.
+ */
+const FICHIER_TACTILE_AUTORISE = "components/pwa/TirerPourActualiser.tsx";
+
 test("E19. aucun hack JavaScript global contre le zoom", () => {
-  // Pas de `preventDefault` tactile, nulle part. Le dépôt n'en contenait
-  // aucun avant ce chantier, et il n'en contient toujours aucun.
+  // Pas de `preventDefault` tactile, nulle part — y compris dans le seul
+  // fichier autorisé à écouter le tactile.
   const coupables: string[] = [];
   for (const f of SOURCES) {
     if (!/\.(ts|tsx|js|jsx)$/.test(f)) continue;
-    const src = lire(f);
-    if (/addEventListener\(\s*["']touch(start|move|end)["']/.test(src)) coupables.push(`${f} (listener touch)`);
-    if (/on(TouchStart|TouchMove|TouchEnd)=/.test(src)) coupables.push(`${f} (prop touch)`);
+    const src = codeSansCommentaires(lire(f));
+    const estLExceptionNommee = f === FICHIER_TACTILE_AUTORISE;
+    if (!estLExceptionNommee) {
+      if (/addEventListener\(\s*["']touch(start|move|end|cancel)["']/.test(src)) coupables.push(`${f} (listener touch)`);
+      if (/on(TouchStart|TouchMove|TouchEnd)=/.test(src)) coupables.push(`${f} (prop touch)`);
+    }
     if (/gesturestart|gesturechange|gestureend/.test(src)) coupables.push(`${f} (gesture WebKit)`);
     if (/\.scale\s*=\s*1|visualViewport[^.]*\.scale\s*=/.test(src)) coupables.push(`${f} (échelle forcée en JS)`);
+    if (/preventDefault\(\)/.test(src) && /addEventListener\(\s*["']touch/.test(src)) {
+      coupables.push(`${f} (preventDefault dans un fichier à écouteurs tactiles)`);
+    }
   }
   assert.deepEqual(coupables, [], `hack tactile détecté : ${coupables.join(", ")}`);
+});
+
+test("E19 bis. l'exception tactile nommée reste PASSIVE, et se désinscrit", () => {
+  const src = codeSansCommentaires(lire(FICHIER_TACTILE_AUTORISE));
+  const ecoutes = [...src.matchAll(/window\.addEventListener\("(touch[a-z]+)", [a-zA-Z]+, (\w+)\)/g)];
+  assert.equal(ecoutes.length, 4, `quatre écouteurs attendus, ${ecoutes.length} trouvé(s)`);
+  for (const [, evenement, options] of ecoutes) {
+    assert.equal(options, "options", `${evenement} doit passer l'objet d'options partagé`);
+    assert.match(src, /const options = \{ passive: true \} as const;/);
+    assert.match(
+      src,
+      new RegExp(`window\\.removeEventListener\\("${evenement}"`),
+      `${evenement} doit être désinscrit`,
+    );
+  }
+  assert.ok(!/preventDefault/.test(src), "aucun preventDefault dans l'exception");
+  assert.ok(!/touch-action/.test(src), "aucun touch-action posé en JavaScript");
 });
 
 test("E20. aucun `body { position: fixed }` global", () => {

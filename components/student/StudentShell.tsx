@@ -25,8 +25,15 @@ export function StudentShell({ children }: { children: ReactNode }) {
         <StudentSidebar />
       </div>
 
+      {/*
+        `data-tiroir-ouvert` : ce tiroir n'est pas une modale au sens ARIA (ni
+        `role="dialog"`, ni `aria-modal`), et `TirerPourActualiser` a besoin de
+        savoir qu'un écran est posé par-dessus pour ne pas armer son geste à
+        travers lui. Marqueur de DONNÉE, pas de style : il ne dépend d'aucune
+        classe utilitaire susceptible de changer.
+      */}
       {sideOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div data-tiroir-ouvert="true" className="fixed inset-0 z-50 flex lg:hidden">
           <div className="h-full w-64">
             <StudentSidebar mobile onNavigate={() => setSideOpen(false)} />
           </div>
