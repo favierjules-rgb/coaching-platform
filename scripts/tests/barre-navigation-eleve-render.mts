@@ -182,6 +182,14 @@ const commandes = (page: Page) =>
     }),
   );
 
+/**
+ * Dimensions de la barre depuis le 01/12/2026 (demande : +15 à 20 % de
+ * hauteur, zones tactiles un peu plus grandes). Avant : 56 px et 44 px.
+ */
+const HAUTEUR_UTILE = 66;
+const HAUTEUR_AVANT = 56;
+const ZONE_TACTILE = 52;
+
 const STANDARD = ["Dashboard", "Entraînement", "Nutrition", "Progression", "Documents", "Plus"];
 
 /* ═══ Présence et absence ═══ */
@@ -305,7 +313,7 @@ await test("R6. safe area du bas (34 px, iPhone) : barre surélevée d'autant, c
   assert.equal(await page.$eval("main", (m) => getComputedStyle(m).paddingBottom), "34px", "marge d'origine : max(1,5rem, safe area)");
   assert.equal(
     await page.$eval("[data-espace-barre-navigation]", (e) => getComputedStyle(e).height),
-    `${56 + 34}px`,
+    `${HAUTEUR_UTILE + 34}px`,
     "espace réservé : barre + safe area",
   );
   await page.evaluate(() => window.scrollTo(0, document.scrollingElement!.scrollHeight));
@@ -453,6 +461,100 @@ await test("R13. le menu burger est inchangé et coexiste : il s'ouvre par-dessu
   const barre = await page.$eval(NAV, (n) => Number(getComputedStyle(n).zIndex));
   assert.ok(tiroir > barre, `tiroir ${tiroir} au-dessus de la barre ${barre}`);
   assert.equal(await page.locator("[data-tiroir-ouvert] nav a").count(), 7, "les 7 liens du burger");
+  await contexte.close();
+});
+
+
+/* ═══ Hauteur de la barre (01/12/2026) ═══ */
+
+for (const [largeur, hauteur] of LARGEURS) {
+  for (const type of ["coaching", "programme_seul"] as const) {
+    await test(`R14-${largeur}-${type}. barre plus haute (+15 à 20 %), zones 52 px, répartition inchangée, rien de masqué`, async () => {
+      const { contexte, page } = await ouvrir(type === "coaching" ? "/dashboard" : "/entrainement", {
+        largeur,
+        hauteur,
+        acces: { type, autorise: true },
+      });
+      const mesures = await page.$eval(NAV, (n) => {
+        const ul = n.querySelector("ul")!.getBoundingClientRect();
+        return {
+          nav: n.getBoundingClientRect().height,
+          ul: { x: ul.x, l: ul.width, h: ul.height },
+          cellules: Array.from(n.querySelectorAll("li")).map((li) => {
+            const r = li.getBoundingClientRect();
+            return r.x + r.width / 2;
+          }),
+        };
+      });
+      // Hauteur : 66 px utiles (+17,9 %), dans la fourchette demandée.
+      assert.equal(mesures.ul.h, HAUTEUR_UTILE);
+      const hausse = (mesures.ul.h - HAUTEUR_AVANT) / HAUTEUR_AVANT;
+      assert.ok(hausse >= 0.15 && hausse <= 0.2, `hausse ${Math.round(hausse * 1000) / 10} %`);
+      assert.equal(mesures.nav, HAUTEUR_UTILE + 1, "hauteur utile + bordure supérieure (1 px)");
+      // Zones tactiles agrandies, toutes identiques, centrées dans la barre.
+      const c = await commandes(page);
+      assert.deepEqual(
+        c.map((k) => k.nom),
+        type === "coaching" ? STANDARD : ["Entraînement", "Plus"],
+      );
+      for (const k of c) {
+        assert.equal(k.l, ZONE_TACTILE, `${k.nom} : largeur`);
+        assert.equal(k.h, ZONE_TACTILE, `${k.nom} : hauteur`);
+        assert.ok(k.x >= 0 && k.x + k.l <= largeur, `${k.nom} : hors de l'écran`);
+      }
+      // Répartition horizontale INCHANGÉE : chaque icône au centre de sa part
+      // égale de la barre (flex-1), comme avant ; aucune ne chevauche sa voisine.
+      const part = (mesures.ul.l - 8) / c.length; // px-1 : 4 px de chaque côté
+      c.forEach((k, i) => {
+        const attendu = mesures.ul.x + 4 + part * (i + 0.5);
+        assert.ok(Math.abs(k.x + k.l / 2 - attendu) < 0.6, `${k.nom} : centre ${k.x + k.l / 2} au lieu de ${attendu}`);
+      });
+      for (let i = 1; i < c.length; i++) assert.ok(c[i].x >= c[i - 1].x + c[i - 1].l, `${c[i].nom} chevauche ${c[i - 1].nom}`);
+      // Icônes de même taille qu'avant (22 px).
+      assert.ok(
+        (await page.$$eval(`${NAV} svg:not([data-cadenas])`, (s) => s.map((x) => x.getBoundingClientRect().width))).every((w) => w === 22),
+        "icônes 22 px",
+      );
+      // Espace réservé suivant la nouvelle hauteur, et dernier élément dégagé.
+      assert.equal(await page.$eval("[data-espace-barre-navigation]", (e) => getComputedStyle(e).height), `${HAUTEUR_UTILE}px`);
+      await page.evaluate(() => window.scrollTo(0, document.scrollingElement!.scrollHeight));
+      const dernier = (await boite(page, "#dernier"))!;
+      const nav = (await boite(page, NAV))!;
+      assert.ok(dernier.y + dernier.h <= nav.y - 16, `dernier élément ${dernier.y + dernier.h} / barre ${nav.y}`);
+      // Menu Plus : toujours au-dessus de la barre, même écart qu'avant (7 px).
+      await page.getByRole("button", { name: "Plus" }).click();
+      const menu = await page.$eval(MENU, (m) => {
+        const r = m.getBoundingClientRect();
+        return { bas: r.bottom, x: r.x, l: r.width };
+      });
+      assert.ok(Math.abs(nav.y - menu.bas - 7) < 1, `écart menu/barre ${nav.y - menu.bas} px`);
+      assert.ok(menu.x >= 0 && menu.x + menu.l <= largeur, "menu dans l'écran");
+      assert.deepEqual(
+        await page.getByRole("menuitem").allInnerTexts(),
+        type === "coaching" ? ["Rendez-vous", "Profil"] : ["Profil"],
+      );
+      await page.screenshot({ path: join(SORTIE, `hauteur-${type}-${largeur}.png`) });
+      await contexte.close();
+    });
+  }
+}
+
+await test("R15. safe area 34 px avec la nouvelle hauteur : barre 66 + 34, contenu et menu dégagés", async () => {
+  const { contexte, page } = await ouvrir("/dashboard", { largeur: 390, hauteur: 844, safeArea: 34 });
+  assert.equal(await page.$eval(NAV, (n) => n.getBoundingClientRect().height), HAUTEUR_UTILE + 1 + 34);
+  for (const k of await commandes(page)) assert.ok(k.y + k.h <= 844 - 34, `${k.nom} empiète sur la zone système`);
+  await page.getByRole("button", { name: "Plus" }).click();
+  const menuBas = await page.$eval(MENU, (m) => m.getBoundingClientRect().bottom);
+  const nav = (await boite(page, NAV))!;
+  assert.ok(menuBas <= nav.y, "menu au-dessus de la barre");
+  await contexte.close();
+});
+
+await test("R16. au-delà de 1024 px : aucune barre ni espace, navigation latérale inchangée", async () => {
+  const { contexte, page } = await ouvrir("/dashboard", { largeur: 1280, hauteur: 800 });
+  assert.equal(await boite(page, NAV), null);
+  assert.equal(await page.$eval("[data-espace-barre-navigation]", (e) => getComputedStyle(e).display), "none");
+  assert.equal(await page.$eval("main", (m) => getComputedStyle(m).paddingBottom), "40px");
   await contexte.close();
 });
 

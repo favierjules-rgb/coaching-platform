@@ -14,14 +14,14 @@ import { barreNavigationAffichee } from "@/lib/student-shell-nav";
  *
  * ⚠️ UN BLOC EN FIN DE `main`, PAS UNE MARGE MODIFIÉE : la chaîne de classes
  * du `main` reste celle d'origine, caractère pour caractère (E28 de
- * `pwa-echelle-affichage.mts` la lit littéralement). Hauteur = barre (3,5rem,
- * `h-14`) + safe-area du bas ; s'y ajoute la marge d'origine du `main`
+ * `pwa-echelle-affichage.mts` la lit littéralement). Hauteur = hauteur utile
+ * de la barre (4,125rem, 66 px depuis le 01/12/2026) + safe-area du bas ; s'y ajoute la marge d'origine du `main`
  * (`max(1.5rem, safe-area)`), qui sépare toujours le dernier élément de la
  * barre. Mesuré dans Chromium par `barre-navigation-eleve-render.mts`
  * (R4, R6) : le dernier élément reste au-dessus de la barre, safe area de
  * 0 et de 34 px.
  */
-const ESPACE_BARRE = "h-[calc(3.5rem+env(safe-area-inset-bottom))] lg:hidden";
+const ESPACE_BARRE = "h-[calc(4.125rem+env(safe-area-inset-bottom))] lg:hidden";
 
 /**
  * Coquille de l'espace élève — refonte visuelle feat/student-training-apple-ui
