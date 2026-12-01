@@ -3,6 +3,7 @@ import { ILLUSTRATIONS, TAILLE_ILLUSTRATION, type CleIllustration } from "@/lib/
 import { URL_LOGO_STICKER, extraireLogo, type LogoVectoriel } from "@/lib/bilan-stickers/logo";
 import {
   COULEURS_STICKER,
+  DESIGN_STICKER_PAR_DEFAUT,
   HAUTEUR_STICKER,
   LARGEUR_STICKER,
   decouperTonnage,
@@ -10,6 +11,7 @@ import {
   ligneMusclesDominants,
   segmentsMuscles,
   statistiquesSticker,
+  type DesignSticker,
   type ModeleSticker,
   type StatistiqueSticker,
   type TypeSticker,
@@ -62,6 +64,8 @@ export interface RessourcesSticker {
    * ne bougent pas.
    */
   accent?: string;
+  /** Absent : « carte », le design d'origine. */
+  design?: DesignSticker;
   urlLogo?: string;
   urlsAnatomie?: { front: string; back: string };
 }
@@ -151,6 +155,8 @@ export interface RapportRendu {
   type: TypeSticker;
   /** L'accent effectivement utilisé pour ce rendu. */
   accent: string;
+  design: DesignSticker;
+  /** Le gabarit de la carte — en « transparent », rien n'y est peint. */
   carte: Rectangle;
   textes: TexteRendu[];
   logo: Rectangle;
@@ -249,7 +255,11 @@ function cheminCarte(ctx: Ctx, c: Rectangle) {
   ctx.closePath();
 }
 
-function dessinerCarte(ctx: Ctx, carte: Rectangle) {
+function dessinerCarte(ctx: Ctx, rapport: RapportRendu, carte: Rectangle) {
+  rapport.carte = carte;
+  // Design « transparent » : le gabarit sert à placer le contenu, mais aucun
+  // panneau ni liseré n'est peint.
+  if (rapport.design === "transparent") return;
   cheminCarte(ctx, carte);
   ctx.fillStyle = COULEURS_STICKER.carte;
   ctx.fill();
@@ -514,8 +524,7 @@ function hauteurCarteTonnage(modele: ModeleSticker): number {
 function dessinerTonnage(ctx: Ctx, rapport: RapportRendu, modele: ModeleSticker, logo: LogoVectoriel, polices: FamillesPolices) {
   const h = hauteurCarteTonnage(modele);
   const carte = { x: CARTE_X, y: Math.round((HAUTEUR_STICKER - h) / 2), l: CARTE_L, h };
-  rapport.carte = carte;
-  dessinerCarte(ctx, carte);
+  dessinerCarte(ctx, rapport, carte);
 
   let y = entete(ctx, rapport, logo, polices, carte.y + MARGE) + 40;
   y = titreSeance(ctx, rapport, modele, polices, y) + 48;
@@ -636,8 +645,7 @@ async function dessinerAnatomie(
 
   const h = hauteurCarteAnatomie(modele);
   const carte = { x: CARTE_X, y: Math.round((HAUTEUR_STICKER - h) / 2), l: CARTE_L, h };
-  rapport.carte = carte;
-  dessinerCarte(ctx, carte);
+  dessinerCarte(ctx, rapport, carte);
 
   let y = entete(ctx, rapport, logo, polices, carte.y + MARGE) + 40;
   y = titreSeance(ctx, rapport, modele, polices, y);
@@ -699,13 +707,19 @@ export async function dessinerSticker(
   const [polices, logo] = await Promise.all([chargerPolices(ressources.polices), chargerLogo(ressources.urlLogo ?? URL_LOGO_STICKER)]);
   canvas.width = LARGEUR_STICKER;
   canvas.height = HAUTEUR_STICKER;
-  const ctx = contexte2d(canvas);
-  ctx.clearRect(0, 0, LARGEUR_STICKER, HAUTEUR_STICKER);
+  const sortie = contexte2d(canvas);
+  sortie.clearRect(0, 0, LARGEUR_STICKER, HAUTEUR_STICKER);
   const accent = ressources.accent ?? COULEURS_STICKER.orange;
   if (!/^#[0-9a-f]{6}$/i.test(accent)) throw new Error(`Couleur d'accent invalide : ${accent}`);
+  const design = ressources.design ?? DESIGN_STICKER_PAR_DEFAUT;
+  // « carte » : on dessine directement dans le PNG, exactement comme avant.
+  // « transparent » : on dessine sur un calque, composé ensuite avec ombre.
+  const calque = design === "transparent" ? nouveauCanvas(LARGEUR_STICKER, HAUTEUR_STICKER) : canvas;
+  const ctx = calque === canvas ? sortie : contexte2d(calque);
   const rapport: RapportRendu = {
     type,
     accent,
+    design,
     carte: { x: 0, y: 0, l: 0, h: 0 },
     textes: [],
     logo: { x: 0, y: 0, l: 0, h: 0 },
@@ -725,7 +739,50 @@ export async function dessinerSticker(
       throw new Error(`Type de sticker inconnu : ${String(jamais)}`);
     }
   }
+  switch (design) {
+    case "carte":
+      break;
+    case "transparent":
+      composerAvecOmbre(sortie, calque);
+      break;
+    default: {
+      const jamais: never = design;
+      throw new Error(`Design de sticker inconnu : ${String(jamais)}`);
+    }
+  }
   return rapport;
+}
+
+/**
+ * OMBRES DU DESIGN TRANSPARENT — sans panneau, le blanc et l'accent doivent
+ * rester lisibles sur une photo claire. Trois ombres noires suivent le contour
+ * de CHAQUE élément (texte, logo, illustration, silhouettes) : une large et
+ * douce, une moyenne, un liseré serré (mesuré sur fond blanc : avec les deux
+ * premières seules, les libellés gris atténués restaient illisibles). Le contenu, lui, est recopié tel quel par-dessus : ses
+ * couleurs ne changent pas.
+ *
+ * ⚠️ Ombre seule : technique du décalage hors champ (le calque est dessiné à
+ * −DECALAGE, l'ombre ramenée à +DECALAGE), sinon le calque serait peint deux
+ * fois et les blancs atténués deviendraient plus opaques.
+ */
+const OMBRES_TRANSPARENT = [
+  { couleur: "rgba(0, 0, 0, 0.45)", flou: 40, dy: 6 },
+  { couleur: "rgba(0, 0, 0, 0.75)", flou: 8, dy: 2 },
+  { couleur: "rgba(0, 0, 0, 0.9)", flou: 2, dy: 1 },
+] as const;
+const DECALAGE_OMBRE = 4 * LARGEUR_STICKER;
+
+function composerAvecOmbre(sortie: Ctx, calque: HTMLCanvasElement) {
+  for (const ombre of OMBRES_TRANSPARENT) {
+    sortie.save();
+    sortie.shadowColor = ombre.couleur;
+    sortie.shadowBlur = ombre.flou;
+    sortie.shadowOffsetX = DECALAGE_OMBRE;
+    sortie.shadowOffsetY = ombre.dy;
+    sortie.drawImage(calque, -DECALAGE_OMBRE, 0);
+    sortie.restore();
+  }
+  sortie.drawImage(calque, 0, 0);
 }
 
 /** Le PNG lui-même. `toBlob` : aucune chaîne base64 de plusieurs mégaoctets en mémoire. */

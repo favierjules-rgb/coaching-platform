@@ -82,6 +82,26 @@ export const LIBELLES_TYPE_STICKER = {
   anatomie: "Carte musculaire",
 } as const satisfies Record<TypeSticker, string>;
 
+/**
+ * DESIGN DU PNG — choisi dans la fenêtre « Partager mon retour ».
+ *   - « carte » : le design d'origine, panneau gris translucide (inchangé) ;
+ *   - « transparent » : mêmes informations, SANS panneau ; une ombre portée
+ *     sous chaque élément le garde lisible posé sur une photo.
+ * Le fond du PNG est transparent dans les deux cas (canal alpha réel).
+ */
+export const DESIGNS_STICKER = ["carte", "transparent"] as const;
+export type DesignSticker = (typeof DESIGNS_STICKER)[number];
+export const DESIGN_STICKER_PAR_DEFAUT: DesignSticker = "carte";
+
+export const LIBELLES_DESIGN_STICKER = {
+  carte: "Avec carte",
+  transparent: "Transparent",
+} as const satisfies Record<DesignSticker, string>;
+
+export function estDesignSticker(valeur: unknown): valeur is DesignSticker {
+  return typeof valeur === "string" && (DESIGNS_STICKER as readonly string[]).includes(valeur);
+}
+
 /* ═══ Équivalences de tonnage ═══ */
 
 export const ILLUSTRATIONS_EQUIVALENCE = [
@@ -242,13 +262,13 @@ export interface ModeleSticker {
   tonnageKg: number | null;
   /** « 1 h 08 » — `null` si non renseignée. */
   duree: string | null;
-  /** Au plus deux libellés, du plus au moins sollicité. */
+  /** Au plus trois libellés (`NOMBRE_DOMINANTS`), du plus au moins sollicité. */
   dominants: string[];
   /**
-   * Les mêmes muscles dominants, avec leurs SÉRIES ÉQUIVALENTES : la somme,
-   * sur les séries réellement faites, du coefficient B2 du muscle (une série
-   * de rowing = 0,6 dos + 0,4 biceps). Valeur NON arrondie ; l'arrondi
-   * d'affichage est celui de `formaterSeries`.
+   * Les mêmes muscles dominants, avec leurs SÉRIES (règle définitive du
+   * 01/12/2026) : 1 par série réalisée où le muscle est PRINCIPAL, rien où il
+   * est secondaire (une série de rowing = 1 dos, 0 biceps). Affichée sans
+   * arrondi par `nombreSeriesAffiche`.
    */
   dominantsSeries: { libelle: string; series: number }[];
   /** Les zones à colorer : uniquement celles que B2 a localisées. */
@@ -307,24 +327,26 @@ export function statistiquesSticker(modele: ModeleSticker, type: TypeSticker): S
 }
 
 /**
- * L'arrondi d'AFFICHAGE d'un nombre de séries équivalentes — la seule règle,
- * partagée par `formaterSeries` et `ligneMusclesDominants`. Le calcul interne
- * n'est jamais arrondi.
+ * L'AFFICHAGE d'un nombre de séries — la seule règle, partagée par
+ * `formaterSeries` et `ligneMusclesDominants`.
  *
- * Arrondi au plus proche (7,2 → « 7 » ; 1,8 → « 2 »). Une part non nulle mais
- * inférieure à une demi-série s'écrit « < 1 » plutôt que « 0 » : le muscle a
- * bien travaillé, un zéro mentirait.
+ * AUCUN ARRONDI (décision du 01/12/2026) : 6 → « 6 », 1,5 → « 1,5 »,
+ * 7,25 → « 7,25 ». Virgule décimale française. Le moteur actuel ne produit
+ * que des entiers ; une décimale éventuelle est montrée, jamais ramenée à
+ * l'entier voisin.
+ *
+ * ⚠️ Deux décimales au plus : seulement pour ne pas afficher le bruit des
+ * flottants (mesuré : 0,1 + 0,2 s'écrirait « 0,30000000000000004 »).
  */
 export function nombreSeriesAffiche(series: number): string {
   if (!(series > 0)) return "0";
-  const arrondi = Math.round(series);
-  return arrondi === 0 ? "< 1" : String(arrondi);
+  return series.toLocaleString("fr-FR", { useGrouping: false, maximumFractionDigits: 2 });
 }
 
-/** « 12 séries », « 1 série », « < 1 série ». */
+/** « 12 séries », « 1 série », « 1,5 série » (singulier en dessous de 2). */
 export function formaterSeries(series: number): string {
   const nombre = nombreSeriesAffiche(series);
-  return nombre === "1" || nombre === "0" || nombre === "< 1" ? `${nombre} série` : `${nombre} séries`;
+  return series < 2 ? `${nombre} série` : `${nombre} séries`;
 }
 
 /** Un muscle de la ligne compacte : le nombre, puis le nom. */

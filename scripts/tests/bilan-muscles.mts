@@ -397,21 +397,31 @@ const trois = (exerciseId: string, exerciseName: string, loadUsed: string, repsD
   [1, 2, 3].map((setNumber) => serie({ exerciseId, exerciseName, setNumber, loadUsed, repsDone }));
 
 test("K1. développé 80×10×3 + squat 100×5×3 → quadriceps 1500, pectoraux 1440", () => {
-  // Développé : 2400 kg → pecs 0,6 = 1440 ; triceps 0,2 = 480 ; épaules 480.
-  // Squat     : 1500 kg → quadriceps 1,0 = 1500.
+  // TONNAGE (inchangé) — Développé : 2400 kg → pecs 0,6 = 1440 ; triceps 0,2 = 480 ; épaules 480.
+  //                      Squat     : 1500 kg → quadriceps 1,0 = 1500.
+  // SÉRIES (règle définitive du 01/12/2026) — principal seul : pecs 3,
+  // quadriceps 3 ; triceps et épaules (secondaires) : 0, jamais dominants.
+  // Ex aequo pecs/quadriceps départagé au tonnage (1500 > 1440).
+  // ⚠️ Attendu modifié le 01/12/2026 (règle validée par le coach) : avant,
+  // critère « tonnage » et 2 dominants ["quadriceps", "pectoraux"].
   const b = construireBilanMusculaire(
     [...trois("ex-dc", "Développé couché", "80 kg", "10"), ...trois("ex-squat", "Squat", "100 kg", "5")],
     CONTEXTE,
   );
-  assert.equal(b.critere, "tonnage");
-  assert.deepEqual(b.dominants, ["quadriceps", "pectoraux"]);
+  assert.equal(b.critere, "series");
+  assert.deepEqual(b.dominants, ["quadriceps", "pectoraux"], "les secondaires ne complètent pas le podium");
+  const seriesParZone = Object.fromEntries(b.zones.map((z) => [z.zone, z.series]));
+  assert.equal(seriesParZone.quadriceps, 3);
+  assert.equal(seriesParZone.pectoraux, 3);
+  assert.equal(seriesParZone.triceps, 0);
+  assert.equal(seriesParZone["épaules"], 0);
   const parZone = Object.fromEntries(b.zones.map((z) => [z.zone, z.tonnageKg]));
   proche(parZone.quadriceps, 1500);
   proche(parZone.pectoraux, 1440);
   proche(parZone.triceps, 480);
   proche(parZone["épaules"], 480);
   assert.equal(b.partiel, false);
-  assert.equal(NOMBRE_DOMINANTS, 2);
+  assert.equal(NOMBRE_DOMINANTS, 3);
 });
 
 test("K2. la somme des parts + le non localisé = le tonnage de la carte (un seul moteur)", () => {
@@ -430,8 +440,11 @@ test("K2. la somme des parts + le non localisé = le tonnage de la carte (un seu
 });
 
 test("K2b. SÉRIES : la somme des séries par muscle + le non localisé = les séries RÉELLEMENT faites", () => {
-  // Polyarticulaire (rowing : dos 0,6 + biceps 0,4), remplacé (dips), sans
-  // fiche, et des séries prescrites mais laissées vides (non faites).
+  // Polyarticulaire (tractions : dos principal, biceps secondaire), remplacé
+  // (dips), sans fiche, et des séries prescrites mais laissées vides.
+  // ⚠️ Attendus modifiés le 01/12/2026 : les secondaires ne reçoivent plus
+  // aucune série (avant : dos 1,8 / biceps 1,2 / triceps 1,8 / pecs 1,2).
+  // L'invariant d'origine (somme = séries faites) est conservé tel quel.
   const vides = [1, 2].map((setNumber) => serie({ exerciseId: "ex-dc", exerciseName: "Développé couché", setNumber, loadUsed: "", repsDone: "" }));
   const entries = [
     ...trois("ex-traction", "Tractions", "poids du corps", "8"),
@@ -443,29 +456,37 @@ test("K2b. SÉRIES : la somme des séries par muscle + le non localisé = les s�
   const faites = seriesRetenues(entries).series.length;
   assert.equal(faites, 9, "les 2 séries vides ne comptent pas");
   const somme = b.zones.reduce((s, z) => s + z.series, 0) + b.seriesNonLocalisees;
-  proche(somme, faites);
+  assert.equal(somme, faites);
   const parZone = Object.fromEntries(b.zones.map((z) => [z.zone, z.series]));
-  proche(parZone.dos, 3 * 0.6);
-  proche(parZone.biceps, 3 * 0.4);
-  proche(parZone.triceps, 3 * 0.6, "remplaçant : triceps principal");
-  proche(parZone.pectoraux, 3 * 0.4, "remplaçant : pectoraux secondaire");
+  assert.equal(parZone.dos, 3);
+  assert.equal(parZone.biceps, undefined, "biceps secondaire au poids du corps : ni série ni tonnage, absent");
+  assert.equal(parZone.triceps, 3, "remplaçant : triceps principal");
+  assert.equal(parZone.pectoraux, 0, "remplaçant : pectoraux secondaire, 0 série (tonnage seulement)");
 });
 
 test("K3. séance entièrement au poids du corps : classement aux séries, signalé partiel", () => {
   const b = construireBilanMusculaire(trois("ex-traction", "Tractions", "poids du corps", "8"), CONTEXTE);
   assert.equal(b.critere, "series");
-  assert.deepEqual(b.dominants, ["dos", "biceps"]);
+  // ⚠️ Attendu modifié le 01/12/2026 : avant ["dos", "biceps"] ; le biceps
+  // n'est que secondaire des tractions, il ne reçoit aucune série.
+  assert.deepEqual(b.dominants, ["dos"]);
   assert.equal(b.seriesNonChiffrees, 3);
   assert.equal(b.partiel, true);
 });
 
-test("K4. tractions au poids du corps + curl chargé : le dos est sollicité mais ne domine pas", () => {
+test("K4. tractions au poids du corps + curl chargé : classés aux séries du principal", () => {
+  // ⚠️ Attendu modifié le 01/12/2026 : classement aux SÉRIES du muscle
+  // principal. Avant : ["biceps"] (classement au tonnage).
+  // Biceps : 3 (curl) ; dos : 3 (tractions) ; ex aequo → tonnage : biceps
+  // 360 kg > dos 0 kg (poids du corps). Le biceps secondaire des tractions
+  // n'ajoute rien.
   const b = construireBilanMusculaire(
     [...trois("ex-traction", "Tractions", "poids du corps", "8"), ...trois("ex-curl", "Curl", "12 kg", "10")],
     CONTEXTE,
   );
-  assert.equal(b.critere, "tonnage");
-  assert.deepEqual(b.dominants, ["biceps"]);
+  assert.equal(b.critere, "series");
+  assert.deepEqual(b.dominants, ["biceps", "dos"]);
+  assert.equal(b.zones.find((z) => z.zone === "biceps")!.series, 3);
   assert.ok(b.zones.some((z) => z.zone === "dos"), "le dos reste sur la silhouette");
 });
 
@@ -516,8 +537,180 @@ test("K9. un exercice remplacé crédite les muscles du remplaçant", () => {
     substituteExerciseLibraryId: "lib-dips",
   }));
   const b = construireBilanMusculaire(entries, CONTEXTE);
-  assert.deepEqual(b.dominants, ["triceps", "pectoraux"]);
+  // ⚠️ Attendu modifié le 01/12/2026 : avant ["triceps", "pectoraux"] ; les
+  // pectoraux ne sont que secondaires des dips, ils ne reçoivent aucune série.
+  assert.deepEqual(b.dominants, ["triceps"]);
   assert.equal(b.sources["fiche-remplacant"], 3);
+});
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * S — SÉRIES PAR MUSCLE (règle définitive du 01/12/2026)
+ *   Chaque série réalisée = 1 série pour le muscle PRINCIPAL, et c'est tout.
+ *   Secondaires : 0 série. Le tonnage garde 0,60 / 0,40, indépendant.
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+const FICHES_S = new Map<string, FicheMusculaire>([
+  ["lib-militaire", { muscleGroup: "épaules", secondaryMuscles: ["triceps"] }],
+  ["lib-elevations", { muscleGroup: "épaules", secondaryMuscles: [] }],
+  ["lib-curl-barre", { muscleGroup: "biceps", secondaryMuscles: ["avant-bras"] }],
+  ["lib-curl-marteau", { muscleGroup: "biceps", secondaryMuscles: ["avant-bras"] }],
+  ["lib-curl-pupitre", { muscleGroup: "biceps", secondaryMuscles: [] }],
+  ["lib-dc", { muscleGroup: "pectoraux", secondaryMuscles: ["triceps", "épaules"] }],
+  ["lib-rowing", { muscleGroup: "dos", secondaryMuscles: ["biceps"] }],
+  ["lib-shrug", { muscleGroup: "épaules", secondaryMuscles: ["trapèzes"] }],
+  ["lib-squat", { muscleGroup: "quadriceps", secondaryMuscles: ["fessiers", "ischios"] }],
+  ["lib-extension", { muscleGroup: "triceps", secondaryMuscles: [] }],
+]);
+const EXERCICES_S: ExerciceDeSeance[] = [
+  { id: "s-mil", name: "Développé militaire", libraryExerciseId: "lib-militaire" },
+  { id: "s-elev", name: "Élévations latérales", libraryExerciseId: "lib-elevations" },
+  { id: "s-curl", name: "Curl barre", libraryExerciseId: "lib-curl-barre" },
+  { id: "s-marteau", name: "Curl marteau", libraryExerciseId: "lib-curl-marteau" },
+  { id: "s-pupitre", name: "Curl pupitre", libraryExerciseId: "lib-curl-pupitre" },
+  { id: "s-dc", name: "Développé couché", libraryExerciseId: "lib-dc" },
+  { id: "s-rowing", name: "Rowing barre", libraryExerciseId: "lib-rowing" },
+  { id: "s-shrug", name: "Shrug", libraryExerciseId: "lib-shrug" },
+  { id: "s-squat", name: "Squat", libraryExerciseId: "lib-squat" },
+  { id: "s-extension", name: "Extension triceps", libraryExerciseId: "lib-extension" },
+  { id: "s-homonyme-1", name: "Gainage", libraryExerciseId: null, muscleGroup: "abdos" },
+  { id: "s-homonyme-2", name: "Gainage", libraryExerciseId: null, muscleGroup: "abdos" },
+];
+const CONTEXTE_S: ContexteMusculaire = { exercicesSeance: EXERCICES_S, fiches: FICHES_S };
+
+const nSeries = (n: number, exerciseId: string | undefined, exerciseName: string, loadUsed = "20 kg", repsDone = "10") =>
+  Array.from({ length: n }, (_, i) => serie({ exerciseId, exerciseName, setNumber: i + 1, loadUsed, repsDone }));
+const seriesDe = (b: ReturnType<typeof construireBilanMusculaire>) => Object.fromEntries(b.zones.map((z) => [z.zone, z.series]));
+const tonnageDe = (b: ReturnType<typeof construireBilanMusculaire>) => Object.fromEntries(b.zones.map((z) => [z.zone, z.tonnageKg]));
+
+test("S1. ÉPAULES : 3 développés militaires + 3 élévations = 6 séries ; triceps (secondaire) 0", () => {
+  const b = construireBilanMusculaire([...nSeries(3, "s-mil", "Développé militaire"), ...nSeries(3, "s-elev", "Élévations latérales")], CONTEXTE_S);
+  const s = seriesDe(b);
+  assert.equal(s["épaules"], 6);
+  assert.equal(s.triceps, 0);
+  assert.deepEqual(b.dominants, ["épaules"], "le triceps secondaire n'est pas affiché");
+});
+
+test("S2. BICEPS : 3 curls barre + 3 curls marteau = 6 séries ; avant-bras (secondaire) 0", () => {
+  const b = construireBilanMusculaire([...nSeries(3, "s-curl", "Curl barre"), ...nSeries(3, "s-marteau", "Curl marteau")], CONTEXTE_S);
+  const s = seriesDe(b);
+  assert.equal(s.biceps, 6);
+  assert.equal(s["avant-bras"], 0);
+  assert.deepEqual(b.dominants, ["biceps"]);
+});
+
+test("S3. un même groupe, trois exercices aux nombres de séries différents : 4 + 2 + 5 = 11", () => {
+  const b = construireBilanMusculaire(
+    [...nSeries(4, "s-curl", "Curl barre"), ...nSeries(2, "s-marteau", "Curl marteau"), ...nSeries(5, "s-pupitre", "Curl pupitre")],
+    CONTEXTE_S,
+  );
+  assert.equal(seriesDe(b).biceps, 11);
+  assert.equal(seriesDe(b)["avant-bras"], 0);
+});
+
+test("S4. un exercice sur plusieurs groupes : le principal seul reçoit les séries", () => {
+  const b = construireBilanMusculaire(nSeries(4, "s-dc", "Développé couché"), CONTEXTE_S);
+  const s = seriesDe(b);
+  assert.equal(s.pectoraux, 4);
+  assert.equal(s.triceps, 0);
+  assert.equal(s["épaules"], 0);
+  assert.deepEqual(b.dominants, ["pectoraux"]);
+});
+
+test("S5. séance à plusieurs groupes : 3 dominants classés aux séries PRINCIPALES, ex aequo au tonnage", () => {
+  // Pecs 4 (DC 60 kg) ; dos 4 (rowing 80 kg) ; biceps 3 (curl) — le biceps
+  // secondaire du rowing n'ajoute rien ; triceps et épaules (secondaires) : 0.
+  const b = construireBilanMusculaire(
+    [
+      ...nSeries(4, "s-dc", "Développé couché", "60 kg", "10"),
+      ...nSeries(4, "s-rowing", "Rowing barre", "80 kg", "10"),
+      ...nSeries(3, "s-curl", "Curl barre", "20 kg", "10"),
+    ],
+    CONTEXTE_S,
+  );
+  const s = seriesDe(b);
+  assert.equal(s.pectoraux, 4);
+  assert.equal(s.dos, 4);
+  assert.equal(s.biceps, 3);
+  // dos (3200 × 0,6 = 1920 kg) devant pecs (2400 × 0,6 = 1440 kg) à séries égales.
+  assert.deepEqual(b.dominants, ["dos", "pectoraux", "biceps"]);
+  assert.equal(b.dominants.length, NOMBRE_DOMINANTS);
+});
+
+test("S5b. un secondaire au tonnage énorme ne passe JAMAIS devant un principal à 1 série", () => {
+  // 5 × DC 100 kg → triceps 0,2 × 5000 = 1000 kg de tonnage, 0 série.
+  // 1 × extension 10 kg → triceps principal : 1 série.
+  // 1 × élévations → épaules principal : 1 série ; épaules secondaires du DC : 0.
+  const b = construireBilanMusculaire(
+    [...nSeries(5, "s-dc", "Développé couché", "100 kg", "10"), ...nSeries(1, "s-extension", "Extension triceps", "10 kg", "10"), ...nSeries(1, "s-elev", "Élévations latérales", "8 kg", "10")],
+    CONTEXTE_S,
+  );
+  const s = seriesDe(b);
+  assert.equal(s.triceps, 1, "seule l'extension compte");
+  assert.equal(s["épaules"], 1, "seules les élévations comptent");
+  assert.deepEqual(b.dominants, ["pectoraux", "triceps", "épaules"]);
+});
+
+test("S6. le TONNAGE garde 0,60 / 0,40, indépendant des séries", () => {
+  // Militaire 3 × 20 kg × 10 = 600 kg → épaules 360, triceps 240.
+  // Élévations 3 × 20 × 10 = 600 kg → épaules 600.
+  const b = construireBilanMusculaire([...nSeries(3, "s-mil", "Développé militaire"), ...nSeries(3, "s-elev", "Élévations latérales")], CONTEXTE_S);
+  const t = tonnageDe(b);
+  proche(t["épaules"], 360 + 600);
+  proche(t.triceps, 240);
+  assert.equal(seriesDe(b)["épaules"], 6, "et pourtant 6 séries d'épaules, pas 4,8");
+  assert.equal(seriesDe(b).triceps, 0, "et 0 série de triceps malgré 240 kg de tonnage");
+});
+
+test("S7. deux secondaires : 0 série chacun, le tonnage les partage (0,2 / 0,2)", () => {
+  const b = construireBilanMusculaire(nSeries(2, "s-squat", "Squat", "100 kg", "5"), CONTEXTE_S);
+  const s = seriesDe(b);
+  const t = tonnageDe(b);
+  assert.equal(s.quadriceps, 2);
+  assert.equal(s.fessiers, 0);
+  assert.equal(s.ischios, 0);
+  proche(t.fessiers, 1000 * 0.2);
+  proche(t.ischios, 1000 * 0.2);
+});
+
+test("S8. DONNÉES MANQUANTES : rien d'inventé, tout est signalé partiel", () => {
+  // (a) exerciseId absent de la séance ; (b) nom en double sans exerciseId ;
+  // (c) secondaire hors des 12 zones (« trapèzes ») ; (d) une série vide.
+  const entries = [
+    ...nSeries(2, "s-supprime", "Développé militaire"),
+    ...nSeries(2, undefined, "Gainage", "poids du corps", "30"),
+    ...nSeries(3, "s-shrug", "Shrug"),
+    serie({ exerciseId: "s-elev", exerciseName: "Élévations latérales", loadUsed: "", repsDone: "" }),
+  ];
+  const b = construireBilanMusculaire(entries, CONTEXTE_S);
+  assert.deepEqual(Object.keys(seriesDe(b)), ["épaules"], "seules les épaules du shrug sont placées");
+  assert.equal(seriesDe(b)["épaules"], 3, "le principal compte entier même si le secondaire est inconnu");
+  assert.equal(b.seriesNonLocalisees, 4, "2 introuvables + 2 homonymes");
+  assert.equal(b.secondairesNonLocalises, 3, "3 mentions de trapèzes (tonnage non placé)");
+  assert.equal(b.sources["exercice-introuvable"], 4);
+  assert.equal(b.partiel, true);
+  assert.equal(b.zones.reduce((s, z) => s + z.series, 0) + b.seriesNonLocalisees, seriesRetenues(entries).series.length);
+});
+
+test("S9. exerciseId effacé (FK ON DELETE SET NULL) mais nom unique : retrouvé par le nom", () => {
+  const b = construireBilanMusculaire(nSeries(3, undefined, "Élévations latérales"), CONTEXTE_S);
+  assert.equal(seriesDe(b)["épaules"], 3);
+  assert.equal(b.partiel, false);
+});
+
+test("S10. une série en double n'ajoute aucune série au muscle", () => {
+  const [a] = nSeries(1, "s-elev", "Élévations latérales");
+  const b = construireBilanMusculaire([a, { ...a }, ...nSeries(2, "s-mil", "Développé militaire").map((e) => ({ ...e, setNumber: e.setNumber + 1 }))], CONTEXTE_S);
+  assert.equal(seriesDe(b)["épaules"], 3);
+});
+
+test("S11. toute zone ayant ≥ 1 série est un entier, et toute zone dominante a ≥ 1 série", () => {
+  const b = construireBilanMusculaire(
+    [...nSeries(3, "s-squat", "Squat", "100 kg", "5"), ...nSeries(2, "s-dc", "Développé couché", "60 kg", "8"), ...nSeries(1, "s-rowing", "Rowing barre", "50 kg", "10")],
+    CONTEXTE_S,
+  );
+  for (const z of b.zones) assert.ok(Number.isInteger(z.series), `${z.zone} : ${z.series}`);
+  for (const d of b.dominants) assert.ok(seriesDe(b)[d] >= 1, `${d} dominant sans série`);
+  assert.deepEqual(b.dominants, ["quadriceps", "pectoraux", "dos"]);
 });
 
 console.log(`\n${réussis} réussis, ${échecs} échecs`);

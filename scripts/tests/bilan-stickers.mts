@@ -26,7 +26,7 @@ import {
   phraseEquivalence,
   statistiquesSticker,
 } from "../../lib/bilan-stickers/modele";
-import type { BilanMusculaire } from "../../lib/bilan-muscles";
+import { construireBilanMusculaire, type BilanMusculaire } from "../../lib/bilan-muscles";
 import { BODY_ZONES } from "../../lib/muscle-heatmap";
 import { BACK_ZONES, FRONT_ZONES } from "../../lib/muscle-overlays";
 import type { BilanFinSeance } from "../../lib/session-completion";
@@ -66,14 +66,16 @@ const BILAN: BilanFinSeance = {
 };
 const MUSCLES: BilanMusculaire = {
   zones: [
-    { zone: "pectoraux", tonnageKg: 1440, series: 1.8 },
-    { zone: "dos", tonnageKg: 1260, series: 1.8 },
+    // Règle définitive du 01/12/2026 : 1 série par série réalisée, principal seul.
+    { zone: "pectoraux", tonnageKg: 1440, series: 3 },
+    { zone: "dos", tonnageKg: 1260, series: 3 },
     { zone: "mollets", tonnageKg: 0, series: 0 },
   ],
   dominants: ["pectoraux", "dos"],
-  critere: "tonnage",
+  critere: "series",
   tonnageNonLocaliseKg: 0,
   seriesNonLocalisees: 0,
+  secondairesNonLocalises: 0,
   seriesNonChiffrees: 0,
   partiel: false,
   sources: {
@@ -274,18 +276,49 @@ test("M2b. la DURÉE est sur les deux cartes", () => {
 test("M5. muscles dominants AVEC leurs séries équivalentes, telles que B2 les a comptées", () => {
   const m = construireModeleSticker({ nomSeance: "X", bilan: BILAN, muscles: MUSCLES });
   assert.deepEqual(m.dominantsSeries, [
-    { libelle: "Pectoraux", series: 1.8 },
-    { libelle: "Dos", series: 1.8 },
+    { libelle: "Pectoraux", series: 3 },
+    { libelle: "Dos", series: 3 },
   ]);
 });
 
-test("M6. arrondi d'AFFICHAGE des séries : au plus proche, singulier, jamais « 0 » pour un muscle travaillé", () => {
+test("M6. AFFICHAGE des séries SANS arrondi : demi-séries et décimales montrées telles quelles", () => {
+  // ⚠️ Attendus modifiés le 01/12/2026 (décision du coach : ne plus arrondir).
+  // Avant : 7,2 → « 7 », 7,5 → « 8 », 1,4 → « 1 », 0,4 → « < 1 ».
   assert.equal(formaterSeries(12), "12 séries");
-  assert.equal(formaterSeries(7.2), "7 séries");
-  assert.equal(formaterSeries(7.5), "8 séries");
-  assert.equal(formaterSeries(1.4), "1 série");
-  assert.equal(formaterSeries(0.4), "< 1 série");
+  assert.equal(formaterSeries(1), "1 série");
+  assert.equal(formaterSeries(1.5), "1,5 série");
+  assert.notEqual(formaterSeries(1.5), "2 séries", "1,5 n'est jamais arrondi à 2");
+  assert.equal(formaterSeries(2.5), "2,5 séries");
+  assert.equal(formaterSeries(7.2), "7,2 séries");
+  assert.equal(formaterSeries(7.5), "7,5 séries");
+  assert.equal(formaterSeries(7.25), "7,25 séries");
+  assert.equal(formaterSeries(0.4), "0,4 série");
   assert.equal(formaterSeries(0), "0 série");
+  assert.equal(nombreSeriesAffiche(0.1 + 0.2), "0,3", "pas de bruit flottant affiché");
+  assert.equal(nombreSeriesAffiche(6), "6");
+  assert.equal(nombreSeriesAffiche(1.5), "1,5");
+});
+
+test("M7. un muscle SEULEMENT secondaire n'est ni dans la ligne ni coloré (moteur réel)", () => {
+  // Développé militaire (épaules ; triceps) × 3 : triceps secondaire seulement.
+  const entries = [1, 2, 3].map((setNumber) => ({
+    exerciseId: "e-mil",
+    exerciseName: "Développé militaire",
+    setNumber,
+    loadUsed: "40 kg",
+    repsDone: "8",
+    rpe: null,
+    comment: "",
+  }));
+  const muscles = construireBilanMusculaire(entries, {
+    exercicesSeance: [{ id: "e-mil", name: "Développé militaire", libraryExerciseId: "lib-mil" }],
+    fiches: new Map([["lib-mil", { muscleGroup: "épaules", secondaryMuscles: ["triceps"] }]]),
+  });
+  assert.ok(muscles.zones.some((z) => z.zone === "triceps" && z.tonnageKg > 0), "témoin : le triceps a bien du tonnage");
+  const m = construireModeleSticker({ nomSeance: "X", bilan: BILAN, muscles });
+  assert.deepEqual(m.dominantsSeries, [{ libelle: "Épaules", series: 3 }]);
+  assert.deepEqual(m.zonesSollicitees, ["épaules"]);
+  assert.equal(ligneMusclesDominants(m.dominantsSeries), "3 Épaules");
 });
 
 test("M3. tonnage partiel : « Tonnage min. » sur la carte musculaire", () => {
@@ -294,12 +327,22 @@ test("M3. tonnage partiel : « Tonnage min. » sur la carte musculaire", () => {
 });
 
 test("B6a. ligne compacte : « 5 Dos / 6 Triceps » — nombre d'abord, « / » entre les muscles", () => {
+  // ⚠️ Entrées passées de 5,2 / 5,6 (arrondies à 5 / 6) à 5 / 6 entiers :
+  // l'affichage n'arrondit plus. Le format attendu est inchangé.
   assert.equal(
     ligneMusclesDominants([
-      { libelle: "Dos", series: 5.2 },
-      { libelle: "Triceps", series: 5.6 },
+      { libelle: "Dos", series: 5 },
+      { libelle: "Triceps", series: 6 },
     ]),
     "5 Dos / 6 Triceps",
+  );
+  assert.equal(
+    ligneMusclesDominants([
+      { libelle: "Dos", series: 1.5 },
+      { libelle: "Triceps", series: 1 },
+    ]),
+    "1,5 Dos / 1 Triceps",
+    "demi-série conservée dans la ligne",
   );
 });
 
@@ -310,13 +353,14 @@ test("B6b. trois muscles, un muscle, aucun : même règle", () => {
       { libelle: "Fessiers", series: 7.2 },
       { libelle: "Ischios", series: 0.4 },
     ]),
-    "12 Quadriceps / 7 Fessiers / < 1 Ischios",
+    // ⚠️ Attendu modifié le 01/12/2026 : avant « 12 Quadriceps / 7 Fessiers / < 1 Ischios ».
+    "12 Quadriceps / 7,2 Fessiers / 0,4 Ischios",
   );
   assert.equal(ligneMusclesDominants([{ libelle: "Dos", series: 1 }]), "1 Dos");
   assert.equal(ligneMusclesDominants([]), "");
 });
 
-test("B6c. jamais le mot « série », et EXACTEMENT l'arrondi de formaterSeries", () => {
+test("B6c. jamais le mot « série », et EXACTEMENT le nombre de formaterSeries", () => {
   for (let x = 0; x <= 30; x += 0.05) {
     const ligne = ligneMusclesDominants([{ libelle: "Dos", series: x }]);
     assert.ok(!/s[ée]rie/i.test(ligne), ligne);

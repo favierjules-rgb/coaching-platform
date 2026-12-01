@@ -364,6 +364,37 @@ async function couleur(page: Page, nom: string) {
   );
 }
 
+async function design(page: Page, nom: "Avec carte" | "Transparent") {
+  const avant = await page.$eval(APERCU, (img) => (img as HTMLImageElement).src).catch(() => "");
+  await page.getByRole("radio", { name: nom, exact: true }).click();
+  await page.waitForFunction(
+    ([sel, ancien]) => {
+      const img = document.querySelector(sel) as HTMLImageElement | null;
+      return Boolean(img && img.src && img.src !== ancien);
+    },
+    [APERCU, avant] as const,
+    { timeout: 20_000 },
+  );
+}
+
+/** Alpha d'un pixel du PNG. (96, 960) : marge gauche de la carte, sans contenu. */
+async function alphaEn(page: Page, png: Buffer, x: number, y: number): Promise<number> {
+  return page.evaluate(
+    async ({ b64, x, y }) => {
+      const o = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const img = await createImageBitmap(new Blob([o], { type: "image/png" }), { premultiplyAlpha: "none" });
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true })!;
+      ctx.drawImage(img, 0, 0);
+      return ctx.getImageData(x, y, 1, 1).data[3];
+    },
+    { b64: png.toString("base64"), x, y },
+  );
+}
+const PANNEAU: [number, number] = [96, 960];
+
 async function telecharger(page: Page, bouton: string, attendu: RegExp): Promise<Buffer> {
   const [telechargement] = await Promise.all([
     page.waitForEvent("download"),
@@ -460,7 +491,10 @@ await test("I3. iPhone 390 px : tout tient, rien ne déborde, onglets et pastill
   });
   assert.equal(debord, 0, "aucun élément ne sort de la fenêtre");
   assert.equal(await page.getByRole("tab").count(), 2);
-  assert.equal(await page.getByRole("radio").count(), 8);
+  // ⚠️ Précisé le 01/12/2026 : 10 radios au total depuis le choix de design ;
+  // chaque groupe est désormais compté séparément.
+  assert.equal(await page.getByRole("radiogroup", { name: "Couleur du sticker" }).getByRole("radio").count(), 8);
+  assert.equal(await page.getByRole("radiogroup", { name: "Design du sticker" }).getByRole("radio").count(), 2);
   for (const p of await page.getByRole("radio").all()) {
     const b = (await p.boundingBox())!;
     assert.ok(b.width >= 40 && b.height >= 40, "cible tactile ≥ 40 px");
@@ -743,6 +777,102 @@ await test("I21. copie dans le presse-papiers : un PNG", async () => {
   await page.getByText("Copié", { exact: false }).waitFor({ timeout: 10_000 });
   const types = await page.evaluate(async () => (await navigator.clipboard.read()).flatMap((i) => [...i.types]));
   assert.ok(types.includes("image/png"), `types : ${types}`);
+  await contexte.close();
+});
+
+
+/* ═══ Design transparent ═══ */
+
+await test("I23. design TRANSPARENT : choix ajouté, « Avec carte » par défaut, les DEUX cartes sans panneau, en couleur", async () => {
+  const { contexte, page } = await nouvellePage();
+  await monter(page, { retour: retour(CLASSIQUE) });
+  await ouvrir(page);
+  const groupe = page.getByRole("radiogroup", { name: "Design du sticker" });
+  assert.deepEqual(await groupe.getByRole("radio").allInnerTexts(), ["AVEC CARTE", "TRANSPARENT"], "deux designs");
+  assert.equal(await page.getByRole("radio", { name: "Avec carte", exact: true }).getAttribute("aria-checked"), "true");
+  const tonnageCarte = await octetsApercu(page);
+  assert.ok((await alphaEn(page, tonnageCarte, ...PANNEAU)) >= 140, "témoin : panneau présent dans le design d'origine");
+
+  await design(page, "Transparent");
+  assert.equal(await page.getByRole("radio", { name: "Transparent", exact: true }).getAttribute("aria-checked"), "true");
+  assert.match((await page.$eval(APERCU, (img) => (img as HTMLImageElement).alt)), /\(transparent\)/);
+  const tonnageTransparent = await octetsApercu(page);
+  await verifierPng(page, tonnageTransparent);
+  assert.equal(await alphaEn(page, tonnageTransparent, ...PANNEAU), 0, "carte tonnage : aucun panneau");
+  assert.ok((await pixelsDeTeinte(page, tonnageTransparent, "#FF6B1A")) > 80, "accent conservé (tonnage)");
+  await capturePage(page, "integration-5-modale-transparent-tonnage.png");
+
+  await choisir(page, "Carte musculaire");
+  const anatomieTransparent = await octetsApercu(page);
+  await verifierPng(page, anatomieTransparent);
+  assert.equal(await alphaEn(page, anatomieTransparent, ...PANNEAU), 0, "carte musculaire : aucun panneau");
+  assert.ok((await pixelsDeTeinte(page, anatomieTransparent, "#FF6B1A")) > 80, "accent conservé (musculaire)");
+  await capturePage(page, "integration-6-modale-transparent-anatomie.png");
+
+  // Couleur choisie : appliquée au design transparent aussi.
+  await couleur(page, "Bleu électrique");
+  const bleu = COULEURS.find(([n]) => n === "Bleu électrique")![1];
+  const anatomieBleue = await octetsApercu(page);
+  assert.equal(await alphaEn(page, anatomieBleue, ...PANNEAU), 0);
+  assert.ok((await pixelsDeTeinte(page, anatomieBleue, bleu)) > 80, "couleur choisie appliquée");
+  await contexte.close();
+});
+
+await test("I24. design transparent : retour au design d'origine et aux images déjà vues SANS régénération", async () => {
+  const { contexte, page } = await nouvellePage();
+  await monter(page, { retour: retour(CLASSIQUE) });
+  await ouvrir(page);
+  await octetsApercu(page);
+  const srcCarte = await page.$eval(APERCU, (img) => (img as HTMLImageElement).src);
+  await design(page, "Transparent");
+  const srcTransparent = await page.$eval(APERCU, (img) => (img as HTMLImageElement).src);
+  await design(page, "Avec carte");
+  assert.equal(await page.$eval(APERCU, (img) => (img as HTMLImageElement).src), srcCarte, "même image pour (tonnage, orange, carte)");
+  await design(page, "Transparent");
+  assert.equal(await page.$eval(APERCU, (img) => (img as HTMLImageElement).src), srcTransparent, "même image pour (tonnage, orange, transparent)");
+  assert.equal(await page.evaluate(() => (window as unknown as { __TO_BLOB: number }).__TO_BLOB), 2, "deux PNG seulement");
+  await contexte.close();
+});
+
+await test("I25. design transparent : partage natif, téléchargement et copie livrent CE PNG, alpha intact", async () => {
+  const partage = await nouvellePage({ partage: "ok" });
+  await monter(partage.page, { retour: retour(CLASSIQUE) });
+  await ouvrir(partage.page);
+  await octetsApercu(partage.page);
+  await design(partage.page, "Transparent");
+  const png = await octetsApercu(partage.page);
+  await partage.page.getByRole("button", { name: "Enregistrer dans mes photos" }).click();
+  await partage.page.getByText("C'est envoyé.").waitFor({ timeout: 10_000 });
+  const p = await partage.page.evaluate(() => (window as unknown as { __PARTAGE: Record<string, unknown> }).__PARTAGE);
+  assert.deepEqual(p.cles, ["files"]);
+  assert.equal(p.type, "image/png");
+  assert.match(String(p.nom), NOM_TONNAGE);
+  assert.equal(p.octets, png.length, "le fichier partagé est le PNG transparent affiché");
+  await partage.contexte.close();
+
+  const { contexte, page } = await nouvellePage();
+  await monter(page, { retour: retour(CLASSIQUE) });
+  await ouvrir(page);
+  await octetsApercu(page);
+  await design(page, "Transparent");
+  const affiche = await octetsApercu(page);
+  const telecharge = await telecharger(page, "Télécharger l'image", NOM_TONNAGE);
+  assert.ok(telecharge.equals(affiche), "le fichier téléchargé est octet pour octet l'aperçu");
+  await verifierPng(page, telecharge);
+  assert.equal(await alphaEn(page, telecharge, ...PANNEAU), 0, "téléchargé : aucun panneau");
+
+  await page.getByRole("button", { name: "Copier" }).click();
+  await page.getByText("Copié", { exact: false }).waitFor({ timeout: 10_000 });
+  const copie = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const o = new Uint8Array(await (await item.getType("image/png")).arrayBuffer());
+    let s = "";
+    for (const x of o) s += String.fromCharCode(x);
+    return btoa(s);
+  });
+  const pngCopie = Buffer.from(copie, "base64");
+  await verifierPng(page, pngCopie);
+  assert.equal(await alphaEn(page, pngCopie, ...PANNEAU), 0, "copié : aucun panneau, alpha intact");
   await contexte.close();
 });
 

@@ -6,11 +6,15 @@ import { Copy, Download, Share } from "lucide-react";
 import { Loader } from "@/components/ui/Loader";
 import {
   COULEUR_STICKER_PAR_DEFAUT,
+  DESIGNS_STICKER,
+  DESIGN_STICKER_PAR_DEFAUT,
+  LIBELLES_DESIGN_STICKER,
   LIBELLES_TYPE_STICKER,
   PALETTE_STICKER,
   TYPES_STICKER,
   estIdCouleurSticker,
   hexCouleurSticker,
+  type DesignSticker,
   type IdCouleurSticker,
   type ModeleSticker,
   type TypeSticker,
@@ -41,9 +45,12 @@ import {
  * n'est demandée, et aucun texte ne promet le contraire. Sans partage de
  * fichier (ordinateur, navigateur ancien), le même bouton télécharge.
  *
- * Les PNG produits sont gardés en mémoire par (carte, couleur) dans `cache`,
- * fourni par le parent : rouvrir le menu, revenir à une carte ou à une
- * couleur déjà vue ne régénère rien.
+ * Les PNG produits sont gardés en mémoire par (carte, couleur, design) dans
+ * `cache`, fourni par le parent : rouvrir le menu, revenir à une carte, une
+ * couleur ou un design déjà vus ne régénère rien.
+ *
+ * DESIGN « Avec carte » (d'origine) ou « Transparent » (sans panneau, ombre
+ * portée pour la lisibilité sur photo) : un choix de plus, rien de retiré.
  */
 
 /** Une image prête : le PNG, son URL d'aperçu, et ce que le navigateur sait en faire. */
@@ -100,20 +107,21 @@ export function BilanSeanceStickers({
 }) {
   const [type, setType] = useState<TypeSticker>("tonnage");
   const [couleur, setCouleur] = useState<IdCouleurSticker>(lireCouleurMemorisee);
+  const [design, setDesign] = useState<DesignSticker>(DESIGN_STICKER_PAR_DEFAUT);
   const [surPhoto, setSurPhoto] = useState(false);
   const [message, setMessage] = useState("");
   const [erreurs, setErreurs] = useState<ReadonlySet<string>>(new Set());
   // Incrémenté quand une image arrive dans le cache : force le rendu.
   const [, setArrivees] = useState(0);
 
-  const cle = `${type}|${couleur}`;
+  const cle = `${type}|${couleur}|${design}`;
   const pret = cache.get(cle) ?? null;
   const enErreur = erreurs.has(cle);
 
   useEffect(() => {
     if (cache.has(cle) || erreurs.has(cle)) return;
     let annule = false;
-    genererSticker(type, modele, { polices: famillesPolicesDeLaPage(), accent: hexCouleurSticker(couleur) })
+    genererSticker(type, modele, { polices: famillesPolicesDeLaPage(), accent: hexCouleurSticker(couleur), design })
       .then(({ blob }) => {
         if (annule || cache.has(cle)) return;
         const fichier = new File([blob], nomFichierSticker(type), { type: "image/png" });
@@ -130,7 +138,7 @@ export function BilanSeanceStickers({
     return () => {
       annule = true;
     };
-  }, [cle, cache, erreurs, type, couleur, modele]);
+  }, [cle, cache, erreurs, type, couleur, design, modele]);
 
   const peutCopier = typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";
   const nomFichier = nomFichierSticker(type);
@@ -181,7 +189,7 @@ export function BilanSeanceStickers({
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={pret.url}
-            alt={`Aperçu du sticker « ${LIBELLES_TYPE_STICKER[type]} » de la séance ${modele.nomSeance}`}
+            alt={`Aperçu du sticker « ${LIBELLES_TYPE_STICKER[type]} » (${LIBELLES_DESIGN_STICKER[design].toLocaleLowerCase("fr-FR")}) de la séance ${modele.nomSeance}`}
             className="absolute inset-0 h-full w-full"
           />
         ) : enErreur ? (
@@ -216,6 +224,26 @@ export function BilanSeanceStickers({
       {surPhoto && photoDemonstration && (
         <p className="-mt-3 text-center text-[11px] text-muted-foreground/80">Photo d&apos;exemple : elle n&apos;est pas dans l&apos;image.</p>
       )}
+
+      <div role="radiogroup" aria-label="Design du sticker" className="grid grid-cols-2 gap-1 rounded-control border border-border p-1">
+        {DESIGNS_STICKER.map((d) => (
+          <button
+            key={d}
+            type="button"
+            role="radio"
+            aria-checked={design === d}
+            onClick={() => {
+              setDesign(d);
+              setMessage("");
+            }}
+            className={`min-h-[40px] rounded-control px-2 text-[11px] font-bold uppercase tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+              design === d ? "bg-foreground/10 text-foreground" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {LIBELLES_DESIGN_STICKER[d]}
+          </button>
+        ))}
+      </div>
 
       <div role="radiogroup" aria-label="Couleur du sticker" className="grid grid-cols-8 justify-items-center gap-1">
         {PALETTE_STICKER.map((c) => (
