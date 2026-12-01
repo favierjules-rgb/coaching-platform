@@ -47,9 +47,12 @@ async function test(nom: string, fn: () => void | Promise<void>): Promise<void> 
 
 /* ═════════════════════ État piloté par les tests ═════════════════════ */
 
-const etat: { role: string | null; supabaseConfigure: boolean } = {
+const etat: { role: string | null; supabaseConfigure: boolean; lectureIndisponible: boolean } = {
   role: null,
   supabaseConfigure: true,
+  // Nouveau depuis le lot 2 : « on n'a pas pu savoir », distinct de « pas de
+  // session ». Voir L9.
+  lectureIndisponible: false,
 };
 
 /**
@@ -79,8 +82,32 @@ function destinationDeLErreur(erreur: unknown): string | null {
 // dans un test Node. On la neutralise ici, et ici seulement.
 mock.module("server-only", { namedExports: {} });
 
+/*
+ * ⚠️ LA DOUBLURE SUIT LE CONTRAT RÉEL, ET IL A CHANGÉ LE 30/11/2026.
+ * `redirectAuthenticatedAwayFromLogin` appelait `getCurrentUserRole()`, qui
+ * rendait `null` aussi bien pour « personne n'est connecté » que pour « le
+ * réseau n'a pas répondu ». Elle appelle désormais `lireRoleCourant()`, dont
+ * les cinq états sont distincts — et ce test les couvre tous, L9 compris.
+ *
+ * Aucune assertion n'a été retirée : les huit cas d'origine sont intacts, la
+ * doublure a seulement appris le nouveau seam.
+ */
+function lectureSimulee() {
+  if (etat.lectureIndisponible) {
+    return { etat: "indisponible" as const, nature: "reseau" as const };
+  }
+  if (etat.role === null) {
+    return { etat: "absente" as const };
+  }
+  if (etat.role === "inconnu") {
+    return { etat: "sans_profil" as const, utilisateur: { id: "u1" } };
+  }
+  return { etat: "connu" as const, role: etat.role, utilisateur: { id: "u1" } };
+}
+
 mock.module(moduleUrl("lib/supabase/auth.ts"), {
   namedExports: {
+    lireRoleCourant: async () => lectureSimulee(),
     getCurrentUserRole: async () => etat.role,
     getCurrentUser: async () => (etat.role ? { id: "u1" } : null),
     getCurrentProfile: async () => null,
@@ -151,6 +178,20 @@ await test("L5. compte sans profil (rôle inconnu) : le formulaire s'affiche", a
   // que le renvoyer ici.
   etat.role = "inconnu";
   assert.equal(await ouvrirLaPage(), null);
+});
+
+await test("L9. lecture de session IMPOSSIBLE : le formulaire reste atteignable", async () => {
+  /*
+   * ⚠️ CAS AJOUTÉ AVEC LE LOT 2, ET IL EST L'INVERSE D'UNE GARDE. Quand on ne
+   * sait pas si une session existe, /connexion ne doit NI rediriger NI
+   * envoyer vers /acces-indisponible : ce serait enfermer quelqu'un qui n'a
+   * peut-être aucune session, en le privant du seul écran capable de la lui
+   * rendre. Les gardes de `guards.ts`, elles, tranchent dans l'autre sens.
+   */
+  etat.role = "student";
+  etat.lectureIndisponible = true;
+  assert.equal(await ouvrirLaPage(), null);
+  etat.lectureIndisponible = false;
 });
 
 await test("L6. Supabase non configuré : la connexion reste ATTEIGNABLE", async () => {

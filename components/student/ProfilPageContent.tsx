@@ -16,6 +16,7 @@ import { StudentOnboardingDetailModal } from "@/components/student/StudentOnboar
 import { SubscriptionSection } from "@/components/student/SubscriptionSection";
 import { WeightEvolutionCard } from "@/components/student/WeightEvolutionCard";
 import { SectionIndisponible } from "@/components/pwa/SectionIndisponible";
+import { useEnregistrerActualisation } from "@/components/pwa/TirerPourActualiser";
 import { NotificationsSection } from "@/components/student/NotificationsSection";
 import { useEtatOfflineEleve } from "@/hooks/useEtatOfflineEleve";
 import { useStudentProfile, type StudentProfileState } from "@/hooks/useStudentProfile";
@@ -64,6 +65,18 @@ export function ProfilPageContent({ studentId, seed, demonstration }: ProfilPage
   // existant — comportement inchangé.
   const mockProfile = useStudentProfile(studentId, seed);
   const supabaseProfile = useSupabaseStudentProfile();
+  /*
+   * CE QUE LE GESTE D'ACTUALISATION DOIT RELIRE SUR CETTE PAGE.
+   *
+   * ⚠️ ON RÉUTILISE LA REVALIDATION QUI EXISTE DÉJÀ, on n'en écrit pas une
+   * seconde : `rafraichir` est exactement l'appel que le hook se fait à lui
+   * même au montage et après chaque écriture. Aucun cache parallèle, aucune
+   * requête nouvelle, aucune écriture.
+   *
+   * Le rendu serveur, lui, est relancé par `TirerPourActualiser` avec
+   * `router.refresh()` : les deux ensemble couvrent ce que la page affiche.
+   */
+  useEnregistrerActualisation(supabaseProfile.rafraichir);
   const useSupabase = supabaseProfile.ready && supabaseProfile.state !== null;
   // POURQUOI le chargement n'a rien donné. Même diagnostic que les autres
   // écrans élève ; aucune requête tant que le verdict en ligne n'est pas

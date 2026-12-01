@@ -7,6 +7,7 @@ import { DiagnosticOffline } from "@/components/pwa/DiagnosticOffline";
 import { StatCard } from "@/components/shared/StatCard";
 import { WeightChart } from "@/components/shared/WeightChart";
 import { NextSessionHighlight } from "@/components/student/NextSessionHighlight";
+import { useEnregistrerActualisation } from "@/components/pwa/TirerPourActualiser";
 import { useEtatOfflineEleve } from "@/hooks/useEtatOfflineEleve";
 import { useStudentProfile, type StudentProfileState } from "@/hooks/useStudentProfile";
 import { useSupabaseAppointmentsForStudent } from "@/hooks/useSupabaseAppointmentsForStudent";
@@ -65,6 +66,19 @@ export function DashboardContent({
   const supabaseTraining = useSupabaseTrainingProgram();
   const supabaseNutrition = useSupabaseNutritionForStudent();
   const supabaseAppointments = useSupabaseAppointmentsForStudent();
+  /*
+   * MÊME PRINCIPE QUE SUR /profil : le geste relit ce que la page lit déjà.
+   *
+   * ⚠️ SEUL LE PROFIL EST ENREGISTRÉ ICI, ET C'EST UN CHOIX ASSUMÉ. Les trois
+   * autres hooks de cette page (`useSupabaseTrainingProgram`,
+   * `useSupabaseNutritionForStudent`, `useSupabaseAppointmentsForStudent`)
+   * n'exposent aucune revalidation : les leur ajouter serait toucher à six
+   * hooks de plus pour un gain non mesuré. `router.refresh()` relance de toute
+   * façon le rendu serveur de la page, et ces trois hooks se rechargeront au
+   * prochain retour au premier plan par `useRetourAuPremierPlan` dès qu'ils en
+   * seront équipés. Le reste est à faire, et c'est écrit.
+   */
+  useEnregistrerActualisation(supabaseProfile.rafraichir);
   /*
    * POURQUOI LE CHARGEMENT A ÉCHOUÉ — la même question que sur /entrainement,
    * et la MÊME réponse : `useEtatOfflineEleve` (donc `diagnostiquer` +

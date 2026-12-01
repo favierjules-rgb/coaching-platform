@@ -2,7 +2,7 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 
-import { getCurrentUserRole } from "@/lib/supabase/auth";
+import { lireRoleCourant } from "@/lib/supabase/auth";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 
 /**
@@ -48,11 +48,28 @@ export async function redirectAuthenticatedAwayFromLogin(): Promise<void> {
   if (!isSupabaseConfigured()) {
     return;
   }
-  const role = await getCurrentUserRole();
-  if (role === "student") {
+  /*
+   * ⚠️ POURQUOI CETTE LECTURE EST DEVENUE CLASSÉE. Avant `proxy.ts`, le cookie
+   * de session mourait dès la première requête serveur (voir l'en-tête de
+   * `proxy.ts`), et cette fonction lisait alors `null` : l'élève DÉJÀ CONNECTÉ
+   * qui lançait l'application depuis son écran d'accueil tombait sur le
+   * formulaire de connexion. Mesuré le 30/11/2026 : `GET /connexion` → 200,
+   * aucune redirection, avec un cookie de session présent.
+   *
+   * ⚠️ ET ELLE NE REDIRIGE TOUJOURS PAS SUR « INDISPONIBLE ». C'est volontaire,
+   * et c'est l'inverse d'une garde : quand on ne sait pas, le formulaire DOIT
+   * rester atteignable. Rediriger vers /acces-indisponible enfermerait
+   * quelqu'un qui n'a peut-être aucune session, et le priverait du seul écran
+   * capable de la lui rendre.
+   */
+  const lecture = await lireRoleCourant();
+  if (lecture.etat !== "connu") {
+    return;
+  }
+  if (lecture.role === "student") {
     redirect("/dashboard");
   }
-  if (role === "admin" || role === "coach") {
+  if (lecture.role === "admin" || lecture.role === "coach") {
     redirect("/admin");
   }
 }

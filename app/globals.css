@@ -287,10 +287,16 @@ html {
  * séance continuent de fonctionner. `.rail-seance` garde par ailleurs son
  * `touch-action: pan-x pan-y` déclaré plus bas, qui n'est pas touché ici.
  *
- * Aucun JavaScript n'intervient : pas de `preventDefault` sur `touchstart`,
- * `touchmove` ou `touchend`, pas d'écouteur global, pas de zoom maison. Le
- * dépôt n'en contenait aucun avant ce chantier — vérifié à l'audit — et il
- * n'en contient toujours aucun.
+ * ⚠️ CETTE PHRASE A ÉTÉ CORRIGÉE LE 01/12/2026, ET LE FAIT A CHANGÉ. Elle
+ * disait « aucun écouteur global ». Il en existe désormais QUATRE, posés par
+ * `components/pwa/TirerPourActualiser.tsx` : `touchstart`, `touchmove`,
+ * `touchend`, `touchcancel`. Ce qui n'a PAS changé, et qui était la raison
+ * d'être de la règle : ils sont tous `{ passive: true }`, et il n'y a nulle
+ * part de `preventDefault` tactile, de `touch-action: none`, ni d'échelle
+ * forcée en JavaScript. Un écouteur passif ne peut pas annuler l'événement —
+ * le navigateur le lui refuse : le défilement, l'élasticité de fin de course
+ * et le pincement restent intacts. `pwa-echelle-affichage.mts` (E19) vérifie
+ * cette exception, fichier par fichier, au lieu de l'interdire en bloc.
  */
 button,
 a[href],
@@ -301,6 +307,101 @@ input,
 textarea,
 select {
   touch-action: manipulation;
+}
+
+
+/*
+ * ────────────────────────────────────────────────────────────────────────────
+ * LA ZONE DE CONTENU DE L'APPLICATION ÉLÈVE — PAS DE PINCEMENT
+ * ────────────────────────────────────────────────────────────────────────────
+ * ⚠️ EXCEPTION AU CONTRAT D'ACCESSIBILITÉ, VALIDÉE EXPLICITEMENT PAR JULES LE
+ * 01/12/2026, ET BORNÉE À CETTE SEULE SURFACE.
+ *
+ * Le contrat A5.9 (scripts/tests/aliments-a5-responsive.mts, contrôle
+ * RESP-SUP) et les contrôles E5/E6/E8 de scripts/tests/pwa-echelle-affichage
+ * .mts interdisent de borner le zoom DEPUIS LA BALISE VIEWPORT, c'est-à-dire
+ * pour le document entier, site vitrine compris. Ce contrat reste ENTIER :
+ * aucune de ces assertions ne change, et le viewport racine n'est pas touché.
+ *
+ * Ce qui change, et seulement cela : le geste à deux doigts ne zoome plus la
+ * page quand il COMMENCE dans la zone de contenu de l'espace élève. Le défaut
+ * rapporté est un zoom ACCIDENTEL — l'élève écarte deux doigts en manipulant
+ * une séance, toute l'interface grossit, et il faut dézoomer à la main.
+ *
+ * ⚠️ CE QUE CETTE RÈGLE COÛTE, DIT SANS DÉTOUR. Elle retire le pincement du
+ * contenu de l'application élève pour TOUT LE MONDE, utilisateur malvoyant
+ * compris. C'est le coût même que le contrat refusait globalement ; il est ici
+ * accepté sur une surface nommée, et le texte des champs reste couvert par le
+ * plancher de 16px déclaré plus haut.
+ *
+ * ⚠️ `pan-x` N'EST PAS DÉCORATIF. Les comportements autorisés sont
+ * l'INTERSECTION des valeurs rencontrées de l'élément touché jusqu'au
+ * document (W3C Pointer Events ; MDN : « the browser intersects the
+ * touch-action values of the touched element and its ancestors »).
+ * `.rail-seance` est un descendant et déclare `pan-x pan-y` : écrire `pan-y`
+ * seul ici ramènerait son intersection à `pan-y` et tuerait le rail
+ * horizontal de la séance. Même raison pour le carrousel nutrition.
+ *
+ * ⚠️ CE QUI N'EST PAS POSÉ, ET POURQUOI. Pas de valeur qui interdirait TOUT
+ * geste : elle supprimerait le défilement, et E23 l'interdit dans ce fichier.
+ * Rien sur `html`, `body`, `:root` ni `*` : E22 inspecte chaque sélecteur et
+ * rougirait, et la racine emporterait le site vitrine. Aucun JavaScript :
+ * E19 et E19 bis restent entières.
+ *
+ * ⚠️ CE QUI N'EST PAS ENCORE PROUVÉ, AU 01/12/2026. Chromium, seul moteur
+ * disponible ici, N'EXÉCUTE AUCUN geste tactile synthétisé : un `touchstart`
+ * dispatché arrive bien à la page, mais le compositeur n'en fait rien
+ * (défilement 0 px, échelle inchangée) — mesuré en headless, en headed, avec
+ * et sans émulation tactile CDP. Et aucune source de compatibilité lue
+ * (BCD, caniuse, notes de version Safari) ne dit si WebKit applique
+ * `touch-action` au zoom par pincement. L'EFFET RÉEL SUR IPHONE RESTE DONC À
+ * CONFIRMER PAR UN TEST SUR APPAREIL. Sur Chromium Android, la norme le prévoit
+ * mais ce dépôt ne l'a pas mesuré non plus.
+ */
+.surface-principale-eleve {
+  touch-action: pan-x pan-y;
+}
+
+
+/*
+ * ────────────────────────────────────────────────────────────────────────────
+ * L'INDICATEUR DE « TIRER POUR ACTUALISER »
+ * ────────────────────────────────────────────────────────────────────────────
+ * ⚠️ `position: fixed` SUR CE SEUL BLOC, jamais sur `html` ni `body` : la
+ * règle E20 de `pwa-echelle-affichage.mts` l'interdit sur la racine, et elle a
+ * raison — ce serait supprimer le défilement au lieu d'ajouter un geste.
+ *
+ * ⚠️ `pointer-events: none` N'EST PAS DÉCORATIF. L'indicateur se superpose au
+ * sommet de la page, là où se trouvent le bouton de menu et le bandeau
+ * collant : sans cette ligne, il intercepterait leurs clics pendant qu'il est
+ * visible.
+ *
+ * Aucune transition sur `transform` : la position SUIT le doigt, et une
+ * transition la ferait traîner derrière lui. L'opacité, elle, est pilotée en
+ * ligne par l'avancement du geste.
+ */
+.tirer-pour-actualiser {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 0.25rem);
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: -1.25rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 9999px;
+  background-color: color-mix(in oklab, var(--color-card) 90%, transparent);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+  transition: opacity 120ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tirer-pour-actualiser {
+    transition: none;
+  }
 }
 
 

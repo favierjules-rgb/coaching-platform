@@ -113,6 +113,27 @@ function cssSansCommentaires(source: string): string {
 }
 const CODE_CSS = cssSansCommentaires(CSS);
 
+/**
+ * Retire les commentaires d'un source TypeScript/JavaScript.
+ *
+ * ⚠️ DÉFAUT MESURÉ LE 01/12/2026, SUR CE FICHIER MÊME. « aucun preventDefault
+ * dans l'exception » rougissait alors que le code n'en contient aucun : le mot
+ * se trouvait dans le COMMENTAIRE qui explique pourquoi il n'y en a pas. Une
+ * assertion négative lue sur la prose d'un fichier qui documente son abstention
+ * ne peut que mentir. Même parade que `cssSansCommentaires` juste au-dessus, et
+ * que `sansCommentairesSql` dans `calendrier-contraintes-lot1.mts`.
+ */
+function codeSansCommentaires(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .split("\n")
+    .filter((ligne) => {
+      const t = ligne.trim();
+      return !t.startsWith("//") && !t.startsWith("*");
+    })
+    .join("\n");
+}
+
 /** Tous les fichiers source du dépôt, hors dépendances et artefacts. */
 function fichiersSource(): string[] {
   const trouves: string[] = [];
@@ -189,6 +210,16 @@ test("E5. `maximum-scale` n'est PAS pose : le zoom utilisateur reste possible", 
   // "aucun plafond de zoom"). Les deux tests disent desormais la meme chose,
   // depuis deux endroits : si quelqu'un reintroduit la propriete pour
   // "stabiliser l'echelle", DEUX suites rougissent, pas une.
+  //
+  // ⚠️ EXCEPTION BORNÉE, VALIDÉE PAR JULES LE 01/12/2026 — ET CE CONTRÔLE NE
+  // CHANGE PAS. La zone de contenu de l'espace élève retire désormais le
+  // PINCEMENT, par `.surface-principale-eleve` dans app/globals.css (voir
+  // E27 à E29). Cette exception est posée en CSS, sur une classe, et ne
+  // touche NI la balise viewport NI la racine : le document entier, site
+  // vitrine compris, garde son zoom. C'est pourquoi E5, E6, E8 et RESP-SUP
+  // restent tous verts sans une ligne modifiée. Si quelqu'un veut un jour
+  // borner le zoom GLOBAL, c'est ici qu'il devra passer, et il devra écrire
+  // sa raison — pas contourner ces assertions.
   assert.ok(
     !("maximumScale" in viewport),
     "maximumScale borne le pincement sans rien corriger : contrat A5.9",
@@ -209,6 +240,16 @@ test("E6. `user-scalable=no` n'est PAS pose : le pincement reste autorise", () =
   // propriete n'aurait eu d'effet que sur Chromium Android et dans les PWA
   // installees -- c'est-a-dire exactement la ou elle aurait fait du mal, et
   // nulle part ou elle aurait fait du bien.
+  //
+  // ⚠️ EXCEPTION BORNÉE, VALIDÉE PAR JULES LE 01/12/2026 — ET CE CONTRÔLE NE
+  // CHANGE PAS. La zone de contenu de l'espace élève retire désormais le
+  // PINCEMENT, par `.surface-principale-eleve` dans app/globals.css (voir
+  // E27 à E29). Cette exception est posée en CSS, sur une classe, et ne
+  // touche NI la balise viewport NI la racine : le document entier, site
+  // vitrine compris, garde son zoom. C'est pourquoi E5, E6, E8 et RESP-SUP
+  // restent tous verts sans une ligne modifiée. Si quelqu'un veut un jour
+  // borner le zoom GLOBAL, c'est ici qu'il devra passer, et il devra écrire
+  // sa raison — pas contourner ces assertions.
   assert.ok(
     !("userScalable" in viewport),
     "userScalable: false bloque le pincement : contrat A5.9",
@@ -239,6 +280,16 @@ test("E8. l'echelle de depart est a 1, et rien ne borne le geste de l'utilisateu
   // Et AUCUNE borne sur le geste : ni plafond, ni interdiction. `minimumScale`
   // borne l'echelle que le NAVIGATEUR choisit au chargement, pas le pincement.
   // C'est toute la distinction que le contrat A5.9 protege.
+  //
+  // ⚠️ EXCEPTION BORNÉE, VALIDÉE PAR JULES LE 01/12/2026 — ET CE CONTRÔLE NE
+  // CHANGE PAS NON PLUS. La zone de contenu de l'espace élève retire désormais le
+  // PINCEMENT, par `.surface-principale-eleve` dans app/globals.css (voir
+  // E27 à E29). Cette exception est posée en CSS, sur une classe, et ne
+  // touche NI la balise viewport NI la racine : le document entier, site
+  // vitrine compris, garde son zoom. C'est pourquoi E5, E6, E8 et RESP-SUP
+  // restent tous verts sans une ligne modifiée. Si quelqu'un veut un jour
+  // borner le zoom GLOBAL, c'est ici qu'il devra passer, et il devra écrire
+  // sa raison — pas contourner ces assertions.
   for (const interdite of ["maximumScale", "userScalable"]) {
     assert.ok(!(interdite in viewport), `${interdite} ne doit pas etre pose`);
   }
@@ -401,19 +452,73 @@ test("E18. une stratégie `text-size-adjust` cohérente et préfixée", () => {
  * V. CE QUI NE DOIT PAS AVOIR ÉTÉ FAIT
  * ════════════════════════════════════════════════════════════════════════ */
 
+/**
+ * ⚠️ RÈGLE RESSERRÉE LE 01/12/2026, PAS LEVÉE — ET VOICI LA NÉCESSITÉ.
+ *
+ * E19 interdisait TOUT écouteur `touch*` dans le dépôt. Ce que la règle
+ * protégeait, son propre titre le dit : les HACKS ANTI-ZOOM —
+ * `preventDefault` sur `touchmove`, `touch-action: none`, échelle forcée en
+ * JavaScript. Tout ce qui confisque un geste du navigateur.
+ *
+ * Le geste « tirer pour actualiser » (lot 3) a besoin de LIRE les événements
+ * tactiles, et de rien d'autre. Deux voies existaient pour contourner la
+ * règle sans la toucher : employer `pointer*` au lieu de `touch*`, ou déduire
+ * le geste du défilement négatif que WebKit rend pendant l'élasticité. La
+ * première n'aurait été qu'un détour par un autre nom d'événement ; la
+ * seconde repose sur un comportement que CE DÉPÔT NE PEUT PAS MESURER
+ * (Chromium seul est disponible ici). Dans les deux cas on aurait évité la
+ * règle au lieu de la poser correctement.
+ *
+ * La règle est donc nommée au lieu d'être globale, et elle EXIGE DAVANTAGE de
+ * l'exception qu'elle n'exigeait de l'interdiction :
+ *
+ *   • un seul fichier a le droit d'écouter le tactile, et il est écrit ici ;
+ *   • ses écouteurs doivent être `{ passive: true }` — un écouteur passif ne
+ *     PEUT PAS annuler l'événement, le navigateur le lui refuse ;
+ *   • il ne doit contenir aucun `preventDefault` ;
+ *   • il doit désinscrire ce qu'il inscrit.
+ *
+ * L'interdiction reste entière partout ailleurs, `gesture*` et échelle forcée
+ * comprises, pour l'exception elle-même.
+ */
+const FICHIER_TACTILE_AUTORISE = "components/pwa/TirerPourActualiser.tsx";
+
 test("E19. aucun hack JavaScript global contre le zoom", () => {
-  // Pas de `preventDefault` tactile, nulle part. Le dépôt n'en contenait
-  // aucun avant ce chantier, et il n'en contient toujours aucun.
+  // Pas de `preventDefault` tactile, nulle part — y compris dans le seul
+  // fichier autorisé à écouter le tactile.
   const coupables: string[] = [];
   for (const f of SOURCES) {
     if (!/\.(ts|tsx|js|jsx)$/.test(f)) continue;
-    const src = lire(f);
-    if (/addEventListener\(\s*["']touch(start|move|end)["']/.test(src)) coupables.push(`${f} (listener touch)`);
-    if (/on(TouchStart|TouchMove|TouchEnd)=/.test(src)) coupables.push(`${f} (prop touch)`);
+    const src = codeSansCommentaires(lire(f));
+    const estLExceptionNommee = f === FICHIER_TACTILE_AUTORISE;
+    if (!estLExceptionNommee) {
+      if (/addEventListener\(\s*["']touch(start|move|end|cancel)["']/.test(src)) coupables.push(`${f} (listener touch)`);
+      if (/on(TouchStart|TouchMove|TouchEnd)=/.test(src)) coupables.push(`${f} (prop touch)`);
+    }
     if (/gesturestart|gesturechange|gestureend/.test(src)) coupables.push(`${f} (gesture WebKit)`);
     if (/\.scale\s*=\s*1|visualViewport[^.]*\.scale\s*=/.test(src)) coupables.push(`${f} (échelle forcée en JS)`);
+    if (/preventDefault\(\)/.test(src) && /addEventListener\(\s*["']touch/.test(src)) {
+      coupables.push(`${f} (preventDefault dans un fichier à écouteurs tactiles)`);
+    }
   }
   assert.deepEqual(coupables, [], `hack tactile détecté : ${coupables.join(", ")}`);
+});
+
+test("E19 bis. l'exception tactile nommée reste PASSIVE, et se désinscrit", () => {
+  const src = codeSansCommentaires(lire(FICHIER_TACTILE_AUTORISE));
+  const ecoutes = [...src.matchAll(/window\.addEventListener\("(touch[a-z]+)", [a-zA-Z]+, (\w+)\)/g)];
+  assert.equal(ecoutes.length, 4, `quatre écouteurs attendus, ${ecoutes.length} trouvé(s)`);
+  for (const [, evenement, options] of ecoutes) {
+    assert.equal(options, "options", `${evenement} doit passer l'objet d'options partagé`);
+    assert.match(src, /const options = \{ passive: true \} as const;/);
+    assert.match(
+      src,
+      new RegExp(`window\\.removeEventListener\\("${evenement}"`),
+      `${evenement} doit être désinscrit`,
+    );
+  }
+  assert.ok(!/preventDefault/.test(src), "aucun preventDefault dans l'exception");
+  assert.ok(!/touch-action/.test(src), "aucun touch-action posé en JavaScript");
 });
 
 test("E20. aucun `body { position: fixed }` global", () => {
@@ -537,6 +642,131 @@ test("E26. aucun champ ne force une taille inférieure à 16px en style inline",
     }
   }
   assert.deepEqual(coupables, [], `fontSize inline sur un champ : ${coupables.join(", ")}`);
+});
+
+/* ════════════════════════════════════════════════════════════════════════
+ * VII. LE PINCEMENT DANS LA ZONE DE CONTENU ÉLÈVE
+ * ════════════════════════════════════════════════════════════════════════
+ * ⚠️ EXCEPTION D'ACCESSIBILITÉ VALIDÉE PAR JULES LE 01/12/2026, ET BORNÉE.
+ *
+ * Le défaut rapporté : en manipulant une séance sur téléphone, l'élève écarte
+ * deux doigts sans le vouloir, toute l'interface grossit, et il faut dézoomer
+ * à la main. Le correctif retire le pincement de la ZONE DE CONTENU de
+ * l'espace élève — et de rien d'autre.
+ *
+ * Ce que ces trois contrôles défendent, et qu'aucun autre ne couvrait :
+ *   · E27 — la règle existe, sur la classe nommée, avec la bonne valeur ;
+ *   · E28 — elle est posée sur le `main` de la coquille, PAS sur son
+ *     enveloppe globale, et nulle part ailleurs dans le dépôt ;
+ *   · E29 — les visionneuses photo et PDF sortent par un portail vers
+ *     `document.body`, donc elles ne sont pas dans cette zone.
+ *
+ * ⚠️ E29 N'EST PAS UN CONTRÔLE DÉCORATIF. Les comportements autorisés sont
+ * l'INTERSECTION des valeurs rencontrées de l'élément touché jusqu'au
+ * document : un DESCENDANT NE PEUT PAS RÉAUTORISER ce qu'un ancêtre
+ * interdit. Préserver le pincement sur une photo par imbrication est donc
+ * impossible, et la seule chose qui le préserve est la TOPOLOGIE — le
+ * portail. Si quelqu'un remplaçait un jour `MediaModal` par une modale rendue
+ * en place, le zoom des photos et des PDF mourrait sans un mot : E29 est ce
+ * mot.
+ *
+ * ⚠️ CE QUE CES CONTRÔLES NE PROUVENT PAS. Ils lisent du code, pas un écran.
+ * Que WebKit et Chromium appliquent réellement cette règle au pincement
+ * RESTE À MESURER SUR APPAREIL : ce dépôt n'a que Chromium, et Chromium
+ * n'exécute ici aucun geste tactile synthétisé (mesuré : un `touchstart`
+ * dispatché arrive à la page, le compositeur n'en fait rien).
+ */
+
+const CLASSE_SURFACE = "surface-principale-eleve";
+const SOURCE_COQUILLE = lire("components/student/StudentShell.tsx");
+const CODE_COQUILLE = sansProse(SOURCE_COQUILLE);
+
+test("E27. la zone de contenu élève déclare `pan-x pan-y`, et rien de plus dur", () => {
+  const regles = [...CODE_CSS.matchAll(/([^{}@]+)\{([^{}]*)\}/g)];
+  const nommees = regles.filter(([, selecteur]) => selecteur.includes(`.${CLASSE_SURFACE}`));
+  assert.equal(nommees.length, 1, `une seule règle doit porter .${CLASSE_SURFACE}`);
+
+  const [, selecteur, corps] = nommees[0];
+  assert.equal(selecteur.trim(), `.${CLASSE_SURFACE}`, "la règle ne doit viser que cette classe");
+  assert.match(corps, /touch-action:\s*pan-x pan-y;/);
+
+  // `pan-x` EST OBLIGATOIRE : `.rail-seance` est un descendant et déclare
+  // `pan-x pan-y`. Un ancêtre réduit à `pan-y` ramènerait son intersection à
+  // `pan-y` et tuerait le rail horizontal de la séance.
+  assert.ok(!/touch-action:\s*pan-y\s*;/.test(corps), "`pan-y` seul tuerait le rail de séance");
+
+  // Bornée à UNE propriété : la règle ne doit pas déborder vers la mise en page.
+  const proprietes = [...corps.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
+  assert.deepEqual(proprietes, ["touch-action"], `une seule propriété, or : ${proprietes.join(", ")}`);
+});
+
+test("E28. la classe est sur le `main` de la coquille, pas sur son enveloppe", () => {
+  // ⚠️ MESURÉ SUR LE CODE, PAS SUR LA PROSE. Le commentaire JSX de la coquille
+  // NOMME la classe pour expliquer le choix ; un comptage sur le texte brut
+  // trouverait plusieurs occurrences et conclurait de travers.
+  const occurrences = [...CODE_COQUILLE.matchAll(new RegExp(CLASSE_SURFACE, "g"))];
+  assert.equal(occurrences.length, 1, `une seule occurrence dans le code, ${occurrences.length} trouvée(s)`);
+
+  assert.match(
+    CODE_COQUILLE,
+    new RegExp(`<main className="${CLASSE_SURFACE}[^"]*"`),
+    "la classe doit être portée par le `main`",
+  );
+
+  // L'ENVELOPPE GLOBALE ne la porte pas : elle emporterait le tiroir et la
+  // barre collante, qui sont des frères du `main`.
+  const racine = CODE_COQUILLE.match(/<div className="(flex min-h-screen[^"]*)"/);
+  assert.ok(racine, "la racine de la coquille doit rester reconnaissable");
+  assert.ok(
+    !racine![1].includes(CLASSE_SURFACE),
+    "l'enveloppe globale de la coquille ne doit pas porter la classe",
+  );
+
+  // Et aucune règle CSS ne marie cette classe à un sélecteur racine.
+  for (const [, selecteur] of CODE_CSS.matchAll(/([^{}@]+)\{[^{}]*\}/g)) {
+    if (!selecteur.includes(CLASSE_SURFACE)) continue;
+    for (const cible of selecteur.split(",").map((c) => c.trim())) {
+      assert.ok(
+        !/^(html|body|:root|\*)\b/.test(cible),
+        `la règle ne doit pas viser la racine, or : \`${cible}\``,
+      );
+    }
+  }
+
+  // Un seul fichier du dépôt pose cette classe.
+  const porteurs = SOURCES.filter(
+    (f) => /\.(tsx|jsx)$/.test(f) && new RegExp(CLASSE_SURFACE).test(sansProse(lire(f))),
+  );
+  assert.deepEqual(porteurs, ["components/student/StudentShell.tsx"]);
+});
+
+test("E29. les visionneuses photo et PDF restent HORS de cette zone", () => {
+  const modale = sansProse(lire("components/shared/MediaModal.tsx"));
+  assert.match(modale, /createPortal\(/, "MediaModal doit sortir par un portail");
+  assert.match(modale, /document\.body,/, "le portail doit viser document.body");
+
+  for (const f of [
+    "components/shared/FileViewerModal.tsx",
+    "components/shared/VideoPlayerModal.tsx",
+  ]) {
+    assert.match(sansProse(lire(f)), /<MediaModal/, `${f} doit rendre à travers MediaModal`);
+  }
+
+  // La visionneuse de fichiers rend bien les deux natures de document : une
+  // image dans un `img`, tout le reste dans une `iframe`. Les deux sont donc
+  // hors de la zone restreinte, et gardent le pincement.
+  const visionneuse = sansProse(lire("components/shared/FileViewerModal.tsx"));
+  assert.match(visionneuse, /data-visionneuse="image"/);
+  assert.match(visionneuse, /data-visionneuse="document"/);
+
+  // Et la coquille ne rend AUCUNE de ces modales : elles ne peuvent donc pas
+  // devenir ses descendantes par le JSX.
+  for (const interdit of ["FileViewerModal", "VideoPlayerModal", "MediaModal"]) {
+    assert.ok(
+      !new RegExp(interdit).test(CODE_COQUILLE),
+      `${interdit} ne doit pas être rendu par la coquille élève`,
+    );
+  }
 });
 
 console.log(`\n${réussis} réussis, ${échecs} échecs`);

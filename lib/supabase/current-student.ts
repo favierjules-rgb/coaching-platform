@@ -10,6 +10,8 @@ import {
 } from "@/lib/supabase/students";
 import type { CustomMeasurementInput } from "@/components/student/UpdateMeasurementsModal";
 import type { AdminStudent, BodyMeasurementType, ProgressPhoto } from "@/types";
+import { classerErreur, type NatureErreur } from "@/lib/offline/source-donnees";
+import { classerEtatSession } from "@/lib/supabase/etat-session";
 import type { Database } from "@/types/supabase";
 
 type TypedSupabaseClient = SupabaseClient<Database>;
@@ -40,19 +42,75 @@ export async function getCurrentStudentProfile(supabase: TypedSupabaseClient): P
  * séance, voir hooks/useSupabaseWorkoutFeedback.ts).
  */
 export async function getCurrentStudentId(supabase: TypedSupabaseClient): Promise<string | null> {
+  const lecture = await lireIdentifiantEleveCourant(supabase);
+  return lecture.etat === "trouve" ? lecture.valeur : null;
+}
+
+/**
+ * LA MÊME LECTURE, AVEC LA RAISON QUAND ELLE ÉCHOUE.
+ *
+ * ⚠️ `getCurrentStudentId()` CONFOND QUATRE CHOSES, et son `null` était lu
+ * comme « ce compte n'a pas de fiche élève » : personne n'est connecté, le
+ * jeton a expiré, le réseau n'a pas répondu, ou la fiche n'existe
+ * effectivement pas. Sur un écran, les trois premières produisaient « aucune
+ * donnée » de façon définitive, puisque le chargement ne se rejouait jamais.
+ *
+ * - `trouve`       : l'identifiant.
+ * - `absent`       : le compte n'a pas de fiche `students`. État NORMAL tant
+ *                    que le coach ne l'a pas créée.
+ * - `indisponible` : on n'a pas pu savoir. L'écran doit le dire, et surtout ne
+ *                    pas retomber sur les fixtures de démonstration.
+ */
+export type LectureEleve<T> =
+  | { etat: "trouve"; valeur: T }
+  | { etat: "absent" }
+  | { etat: "indisponible"; nature: NatureErreur };
+
+export async function lireIdentifiantEleveCourant(
+  supabase: TypedSupabaseClient,
+): Promise<LectureEleve<string>> {
   const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) {
-    return null;
+  if (error) {
+    const session = classerEtatSession({ user: data?.user ?? null, error });
+    return {
+      etat: "indisponible",
+      nature: session.etat === "expiree" ? "auth" : session.etat === "indisponible" ? session.nature : "inconnue",
+    };
+  }
+  if (!data.user) {
+    return { etat: "absent" };
   }
   const { data: studentRow, error: studentError } = await supabase
     .from("students")
     .select("id")
     .eq("user_id", data.user.id)
     .maybeSingle();
-  if (studentError || !studentRow) {
-    return null;
+  if (studentError) {
+    return { etat: "indisponible", nature: classerErreur(studentError) };
   }
-  return studentRow.id;
+  if (!studentRow) {
+    return { etat: "absent" };
+  }
+  return { etat: "trouve", valeur: studentRow.id };
+}
+
+/**
+ * Le profil complet, classé de la même façon — c'est ce que l'écran /profil
+ * doit employer, pour ne plus présenter une panne comme une absence de fiche.
+ */
+export async function lireProfilEleveCourant(
+  supabase: TypedSupabaseClient,
+): Promise<LectureEleve<AdminStudent>> {
+  const identifiant = await lireIdentifiantEleveCourant(supabase);
+  if (identifiant.etat !== "trouve") {
+    return identifiant;
+  }
+  try {
+    const fiche = await getFullAdminStudent(supabase, identifiant.valeur);
+    return fiche ? { etat: "trouve", valeur: fiche } : { etat: "absent" };
+  } catch (erreur) {
+    return { etat: "indisponible", nature: classerErreur(erreur) };
+  }
 }
 
 /**

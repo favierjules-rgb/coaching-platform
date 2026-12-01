@@ -97,6 +97,27 @@ export const metadata: Metadata = {
  * scripts/tests/pwa-echelle-affichage.mts, qui ROUGISSENT si l'une de ces
  * deux propriétés réapparaît.
  *
+ * ⚠️ UNE EXCEPTION EXISTE DEPUIS LE 01/12/2026, ET ELLE N'EST PAS ICI.
+ * Validée explicitement par Jules : la ZONE DE CONTENU de l'espace élève
+ * retire le pincement, parce qu'un geste accidentel à deux doigts y
+ * agrandissait toute l'interface pendant une séance. Elle est posée en CSS,
+ * sur une classe — `.surface-principale-eleve` dans app/globals.css, voir les
+ * contrôles E27 à E29 — et NON par une propriété d'échelle écrite dans ce
+ * fichier.
+ *
+ * La distinction n'est pas de forme. Une borne écrite ici vaudrait pour le
+ * DOCUMENT ENTIER : le site vitrine, les pages légales, le formulaire de
+ * contact, la fiche aliment admin. La règle CSS, elle, ne vaut que pour un
+ * nœud nommé de la coquille élève, et les visionneuses photo et PDF lui
+ * échappent parce qu'elles sortent par un portail vers `document.body`.
+ * C'est pourquoi les quatre contrôles cités plus haut restent verts sans une
+ * ligne modifiée, et pourquoi ce fichier n'a PAS changé de contenu.
+ *
+ * ⚠️ ET LA PRÉCAUTION D'ÉCRITURE VAUT TOUJOURS POUR CE PARAGRAPHE : il ne
+ * nomme aucune des deux propriétés par son identifiant TypeScript, sans quoi
+ * le contrôle RESP-SUP d'A5.9 — qui lit le texte BRUT de ce fichier — le
+ * ferait rougir.
+ *
  * ═══════════════════════════════════════════════════════════════════════
  * CE QUE LES TROIS VALEURS POSÉES FONT RÉELLEMENT
  * ═══════════════════════════════════════════════════════════════════════
