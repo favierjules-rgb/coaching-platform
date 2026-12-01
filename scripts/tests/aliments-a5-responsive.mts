@@ -339,6 +339,20 @@ await test("RESP-SUP. la correction est à la SOURCE, sans masquage ni banc livr
   // partiel — la balise émise porte bien `width=device-width, initial-scale=1`.
   assert.ok(SOURCE_LAYOUT.includes("export const viewport"));
   assert.ok(SOURCE_LAYOUT.includes('themeColor: "#050505"'));
+  // ⚠️ EXCEPTION BORNÉE, VALIDÉE PAR JULES LE 01/12/2026 — ET CES DEUX
+  // ASSERTIONS NE CHANGENT PAS. La zone de contenu de l'espace élève retire
+  // désormais le pincement, par `.surface-principale-eleve` dans
+  // app/globals.css (contrôles E27 à E29 de pwa-echelle-affichage.mts).
+  // Cette exception est posée en CSS, sur une classe, et ne touche NI la
+  // balise viewport NI la racine : la fiche aliment admin/coach que ce banc
+  // défend, et le site vitrine, gardent leur zoom intact. Le contrat A5.9
+  // reste donc entier, sans une ligne modifiée.
+  //
+  // ⚠️ ET CES ASSERTIONS LISENT LE TEXTE BRUT DE app/layout.tsx, commentaires
+  // compris. Y documenter l'exception en nommant les deux propriétés par
+  // leur identifiant TypeScript les ferait rougir : le layout les désigne
+  // donc par leur orthographe HTML, et ce commentaire-ci vit du côté du
+  // test, où la contrainte ne s'applique pas.
   assert.ok(!SOURCE_LAYOUT.includes("userScalable"), "aucun blocage du zoom utilisateur");
   assert.ok(!SOURCE_LAYOUT.includes("maximumScale"), "aucun plafond de zoom");
 

@@ -312,6 +312,59 @@ select {
 
 /*
  * ────────────────────────────────────────────────────────────────────────────
+ * LA ZONE DE CONTENU DE L'APPLICATION ÉLÈVE — PAS DE PINCEMENT
+ * ────────────────────────────────────────────────────────────────────────────
+ * ⚠️ EXCEPTION AU CONTRAT D'ACCESSIBILITÉ, VALIDÉE EXPLICITEMENT PAR JULES LE
+ * 01/12/2026, ET BORNÉE À CETTE SEULE SURFACE.
+ *
+ * Le contrat A5.9 (scripts/tests/aliments-a5-responsive.mts, contrôle
+ * RESP-SUP) et les contrôles E5/E6/E8 de scripts/tests/pwa-echelle-affichage
+ * .mts interdisent de borner le zoom DEPUIS LA BALISE VIEWPORT, c'est-à-dire
+ * pour le document entier, site vitrine compris. Ce contrat reste ENTIER :
+ * aucune de ces assertions ne change, et le viewport racine n'est pas touché.
+ *
+ * Ce qui change, et seulement cela : le geste à deux doigts ne zoome plus la
+ * page quand il COMMENCE dans la zone de contenu de l'espace élève. Le défaut
+ * rapporté est un zoom ACCIDENTEL — l'élève écarte deux doigts en manipulant
+ * une séance, toute l'interface grossit, et il faut dézoomer à la main.
+ *
+ * ⚠️ CE QUE CETTE RÈGLE COÛTE, DIT SANS DÉTOUR. Elle retire le pincement du
+ * contenu de l'application élève pour TOUT LE MONDE, utilisateur malvoyant
+ * compris. C'est le coût même que le contrat refusait globalement ; il est ici
+ * accepté sur une surface nommée, et le texte des champs reste couvert par le
+ * plancher de 16px déclaré plus haut.
+ *
+ * ⚠️ `pan-x` N'EST PAS DÉCORATIF. Les comportements autorisés sont
+ * l'INTERSECTION des valeurs rencontrées de l'élément touché jusqu'au
+ * document (W3C Pointer Events ; MDN : « the browser intersects the
+ * touch-action values of the touched element and its ancestors »).
+ * `.rail-seance` est un descendant et déclare `pan-x pan-y` : écrire `pan-y`
+ * seul ici ramènerait son intersection à `pan-y` et tuerait le rail
+ * horizontal de la séance. Même raison pour le carrousel nutrition.
+ *
+ * ⚠️ CE QUI N'EST PAS POSÉ, ET POURQUOI. Pas de valeur qui interdirait TOUT
+ * geste : elle supprimerait le défilement, et E23 l'interdit dans ce fichier.
+ * Rien sur `html`, `body`, `:root` ni `*` : E22 inspecte chaque sélecteur et
+ * rougirait, et la racine emporterait le site vitrine. Aucun JavaScript :
+ * E19 et E19 bis restent entières.
+ *
+ * ⚠️ CE QUI N'EST PAS ENCORE PROUVÉ, AU 01/12/2026. Chromium, seul moteur
+ * disponible ici, N'EXÉCUTE AUCUN geste tactile synthétisé : un `touchstart`
+ * dispatché arrive bien à la page, mais le compositeur n'en fait rien
+ * (défilement 0 px, échelle inchangée) — mesuré en headless, en headed, avec
+ * et sans émulation tactile CDP. Et aucune source de compatibilité lue
+ * (BCD, caniuse, notes de version Safari) ne dit si WebKit applique
+ * `touch-action` au zoom par pincement. L'EFFET RÉEL SUR IPHONE RESTE DONC À
+ * CONFIRMER PAR UN TEST SUR APPAREIL. Sur Chromium Android, la norme le prévoit
+ * mais ce dépôt ne l'a pas mesuré non plus.
+ */
+.surface-principale-eleve {
+  touch-action: pan-x pan-y;
+}
+
+
+/*
+ * ────────────────────────────────────────────────────────────────────────────
  * L'INDICATEUR DE « TIRER POUR ACTUALISER »
  * ────────────────────────────────────────────────────────────────────────────
  * ⚠️ `position: fixed` SUR CE SEUL BLOC, jamais sur `html` ni `body` : la
