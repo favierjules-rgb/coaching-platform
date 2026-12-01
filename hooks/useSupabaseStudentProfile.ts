@@ -6,9 +6,11 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import {
   addCurrentStudentMeasurement,
   addCurrentStudentProgressPhoto,
-  getCurrentStudentProfile,
+  lireProfilEleveCourant,
   updateCurrentStudentWeight,
 } from "@/lib/supabase/current-student";
+import type { NatureErreur } from "@/lib/offline/source-donnees";
+import { useRetourAuPremierPlan } from "@/hooks/useRetourAuPremierPlan";
 import { getStudentOnboardingDetails } from "@/lib/supabase/onboarding";
 import { createProgressPhotoWithUpload } from "@/lib/supabase/progress-photos";
 import { deleteProgressPhotoSupabase, updateStudentFields } from "@/lib/supabase/students";
@@ -92,6 +94,19 @@ export function useSupabaseStudentProfile() {
    * côté coach depuis l'origine.
    */
   const [onboardingProfile, setOnboardingProfile] = useState<SupabaseStudentProfile | null>(null);
+  /*
+   * L'ÉTAT DE LA LECTURE — ET POURQUOI IL NE SE DÉDUIT PAS DE `state`.
+   *
+   * ⚠️ `state: null` SIGNIFIAIT AUSSI BIEN « CE COMPTE N'A PAS DE FICHE » QUE
+   * « LA LECTURE A ÉCHOUÉ », et l'appelant retombait sur `data/student.ts`
+   * dans les deux cas : l'élève voyait des données de démonstration à la
+   * place des siennes. `lireProfilEleveCourant()` distingue désormais les
+   * deux, et cet état le porte jusqu'à l'écran.
+   */
+  const [etatLecture, setEtatLecture] = useState<"chargement" | "charge" | "absent" | "indisponible">(
+    "chargement",
+  );
+  const [natureErreur, setNatureErreur] = useState<NatureErreur | null>(null);
 
   const applyFetchResult = useCallback(
     (student: AdminStudent | null, profile: SupabaseStudentProfile | null) => {
@@ -108,11 +123,34 @@ export function useSupabaseStudentProfile() {
   const refetch = useCallback(async () => {
     const supabase = createSupabaseBrowserClient();
     if (!supabase) {
+      setNatureErreur("inconnue");
+      setEtatLecture("indisponible");
       applyFetchResult(null, null);
       return;
     }
-    const student = await getCurrentStudentProfile(supabase);
-    const profile = student ? await getStudentOnboardingDetails(supabase, student.id) : null;
+    const lecture = await lireProfilEleveCourant(supabase);
+    if (lecture.etat === "indisponible") {
+      /*
+       * ⚠️ ON NE VIDE RIEN. Une lecture ratée n'est pas une fiche absente :
+       * garder l'affichage précédent et nommer la panne vaut mieux que
+       * présenter des fixtures de démonstration comme si elles étaient les
+       * données de l'élève. `ready` passe quand même à `true` : l'écran doit
+       * sortir du chargement, même pour dire qu'il ne sait pas.
+       */
+      setNatureErreur(lecture.nature);
+      setEtatLecture("indisponible");
+      setReady(true);
+      return;
+    }
+    setNatureErreur(null);
+    if (lecture.etat === "absent") {
+      setEtatLecture("absent");
+      applyFetchResult(null, null);
+      return;
+    }
+    const student = lecture.valeur;
+    const profile = await getStudentOnboardingDetails(supabase, student.id);
+    setEtatLecture("charge");
     applyFetchResult(student, profile);
   }, [applyFetchResult]);
 
@@ -120,23 +158,22 @@ export function useSupabaseStudentProfile() {
   // handlers d'écriture) : l'appel de mise à jour d'état reste imbriqué
   // dans une fonction locale à l'effet plutôt qu'un appel direct d'un
   // callback de hook, conformément à la règle react-hooks/set-state-in-effect.
+  /*
+   * ⚠️ MONTAGE **ET** RETOUR AU PREMIER PLAN. Le défaut était là : un
+   * `useEffect(…, [])` ne se rejoue jamais, donc le profil lu — ou non lu —
+   * au montage restait tel quel pour toute la vie de la page. Au retour dans
+   * la PWA, l'écran gardait son état vide. `useRetourAuPremierPlan` ajoute
+   * `visibilitychange`, `pageshow` et `online`, avec verrou et seuil, et ne
+   * tente rien hors ligne.
+   */
+  const { rejouer } = useRetourAuPremierPlan(refetch);
+
   useEffect(() => {
-    let cancelled = false;
     async function load() {
-      const supabase = createSupabaseBrowserClient();
-      if (!supabase) {
-        if (!cancelled) applyFetchResult(null, null);
-        return;
-      }
-      const student = await getCurrentStudentProfile(supabase);
-      const profile = student ? await getStudentOnboardingDetails(supabase, student.id) : null;
-      if (!cancelled) applyFetchResult(student, profile);
+      await rejouer("montage");
     }
     load();
-    return () => {
-      cancelled = true;
-    };
-  }, [applyFetchResult]);
+  }, [rejouer]);
 
   const updateProfile = useCallback(
     async (partial: Partial<StudentProfile>): Promise<boolean> => {
@@ -246,6 +283,11 @@ export function useSupabaseStudentProfile() {
   return {
     ready,
     state,
+    /** `charge` | `absent` | `indisponible` — voir `etatLecture` ci-dessus. */
+    etatLecture,
+    natureErreur,
+    /** Relecture manuelle, employée par le geste de rafraîchissement (lot 3). */
+    rafraichir: refetch,
     accessType,
     email,
     onboardingProfile,

@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { requireStaffForStudent } from "@/lib/api/authz";
 
-import { getCurrentUser, getCurrentUserRole } from "@/lib/supabase/auth";
+import { lireRoleCourant, type LectureRole } from "@/lib/supabase/auth";
 import { isMockModeAllowed, isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentStudentId } from "@/lib/supabase/current-student";
@@ -54,15 +54,63 @@ function shouldSkipGuards(): boolean {
   redirect("/acces-refuse");
 }
 
-/** Élève connecté requis. Redirige vers /connexion si personne n'est connecté. */
+/**
+ * LA SESSION, EXIGÉE — AVEC TROIS ISSUES, PLUS UNE SEULE.
+ *
+ * ════════════════════════════════════════════════════════════════════════
+ * LE DÉFAUT QUE CE PASSAGE OBLIGÉ FERME
+ * ════════════════════════════════════════════════════════════════════════
+ * Les gardes lisaient `getCurrentUser()` / `getCurrentUserRole()`, qui rendent
+ * `null` indifféremment pour « nul n'est connecté », « le jeton a expiré » et
+ * « le réseau n'a pas répondu ». Une coupure d'une seconde renvoyait donc vers
+ * /connexion un élève parfaitement connecté — et, le cookie étant par ailleurs
+ * mort (voir `proxy.ts`), /connexion lui-même ne le redirigeait plus : il
+ * restait devant le formulaire.
+ *
+ * Désormais :
+ *   • `absente` / `expiree`  → /connexion. La session n'existe pas ou ne vaut
+ *     plus rien : la reconnexion est la bonne réponse.
+ *   • `indisponible`         → /acces-indisponible, SANS détruire la session.
+ *     L'écran existe déjà et dit « Accès momentanément indisponible » ;
+ *     `destinationRefusAcces` l'emploie déjà pour le verdict « indéterminé ».
+ *   • `connu` / `sans_profil` → la garde appelante décide, comme avant.
+ *
+ * ⚠️ « INDISPONIBLE » NE LAISSE PAS PASSER. Une panne de lecture ne doit pas
+ * ouvrir une porte — c'est le même principe que `shouldSkipGuards()` en
+ * production (audit M-4), et la même forme que `interdireCollaborateur()` avec
+ * son verdict « indisponible ».
+ */
+async function exigerSession(): Promise<Extract<LectureRole, { etat: "connu" | "sans_profil" }>> {
+  const lecture = await lireRoleCourant();
+  switch (lecture.etat) {
+    case "connu":
+    case "sans_profil":
+      return lecture;
+    case "absente":
+    case "expiree":
+      redirect("/connexion");
+    case "indisponible":
+      // Journalisé : une panne de lecture répétée doit être visible côté
+      // serveur, pas seulement devinée depuis l'écran de l'utilisateur.
+      console.error(`[Guards] session illisible (${lecture.nature}) : écran de reprise.`);
+      redirect("/acces-indisponible");
+    default: {
+      const jamais: never = lecture;
+      return jamais;
+    }
+  }
+}
+
+/**
+ * Élève connecté requis. Redirige vers /connexion si personne n'est connecté,
+ * et vers /acces-indisponible si la session n'a pas pu être lue — jamais vers
+ * /connexion dans ce second cas, qui détruirait une session valide.
+ */
 export async function requireAuth(): Promise<void> {
   if (shouldSkipGuards()) {
     return;
   }
-  const user = await getCurrentUser();
-  if (!user) {
-    redirect("/connexion");
-  }
+  await exigerSession();
 }
 
 /**
@@ -76,7 +124,8 @@ export async function requireAdminOrCoach(): Promise<void> {
     return;
   }
   await requireAuth();
-  const role = await getCurrentUserRole();
+  const verdict = await exigerSession();
+  const role = verdict.etat === "connu" ? verdict.role : null;
   if (role !== "admin" && role !== "coach") {
     redirect("/acces-refuse");
   }
@@ -143,7 +192,8 @@ export async function requireAdmin(): Promise<void> {
     return;
   }
   await requireAuth();
-  const role = await getCurrentUserRole();
+  const verdict = await exigerSession();
+  const role = verdict.etat === "connu" ? verdict.role : null;
   if (role !== "admin") {
     redirect("/acces-refuse");
   }
@@ -168,7 +218,8 @@ export async function requireStudent(): Promise<void> {
   if (shouldSkipGuards()) {
     return;
   }
-  const role = await getCurrentUserRole();
+  const verdict = await exigerSession();
+  const role = verdict.etat === "connu" ? verdict.role : null;
   if (role !== "student") {
     return;
   }
@@ -210,7 +261,8 @@ export async function requireActiveStudentAccess(): Promise<void> {
   if (shouldSkipGuards()) {
     return;
   }
-  const role = await getCurrentUserRole();
+  const verdict = await exigerSession();
+  const role = verdict.etat === "connu" ? verdict.role : null;
   if (role !== "student") {
     return;
   }
@@ -249,7 +301,8 @@ export async function requireEntrainementAccess(): Promise<void> {
   if (shouldSkipGuards()) {
     return;
   }
-  const role = await getCurrentUserRole();
+  const verdict = await exigerSession();
+  const role = verdict.etat === "connu" ? verdict.role : null;
   if (role !== "student") {
     return;
   }
@@ -282,7 +335,8 @@ export async function requireCoachingFeature(): Promise<void> {
   if (shouldSkipGuards()) {
     return;
   }
-  const role = await getCurrentUserRole();
+  const verdict = await exigerSession();
+  const role = verdict.etat === "connu" ? verdict.role : null;
   if (role !== "student") {
     return;
   }
@@ -312,7 +366,8 @@ export async function requireOnboarding(): Promise<void> {
   if (shouldSkipGuards()) {
     return;
   }
-  const role = await getCurrentUserRole();
+  const verdict = await exigerSession();
+  const role = verdict.etat === "connu" ? verdict.role : null;
   if (role === "admin" || role === "coach") {
     redirect("/admin");
   }
