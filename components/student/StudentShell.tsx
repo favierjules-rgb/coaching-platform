@@ -34,7 +34,27 @@ export function StudentShell({ children }: { children: ReactNode }) {
       */}
       {sideOpen && (
         <div data-tiroir-ouvert="true" className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="h-full w-64">
+          {/*
+            ⚠️ AUCUNE LARGEUR ICI, ET C'EST LA CORRECTION DU 01/12/2026.
+            Cette enveloppe portait `w-64` (256 px) alors que `StudentSidebar`
+            fait `w-60` (240 px) : seize pixels d'enveloppe TRANSPARENTE
+            restaient donc à droite du menu, laissant voir la page NON
+            assombrie, puisque le voile `bg-black/60` ne commence qu'après
+            l'enveloppe (`flex-1`). Sur le thème sombre du projet, cette
+            colonne non voilée laissait transparaître le bandeau (`bg-card`,
+            #121212) et le bord des cartes : d'où la bande verticale grisâtre
+            le long du menu.
+
+            Mesuré au gabarit iPhone 15 : bord du menu à x=240, voile à x=256,
+            soit 16 px ; après correction, les deux sont à 240 et l'écart est
+            nul.
+
+            Sans largeur propre, l'enveloppe se dimensionne sur son contenu :
+            elle suivra désormais le menu quelle que soit sa largeur, et les
+            deux valeurs ne peuvent plus diverger. `shrink-0` l'empêche d'être
+            comprimée par le voile, qui est en `flex-1`.
+          */}
+          <div className="h-full shrink-0">
             <StudentSidebar mobile onNavigate={() => setSideOpen(false)} />
           </div>
           <div

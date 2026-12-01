@@ -401,5 +401,43 @@ test("CABLAGE-G10 : AUCUN réglage tactile n'est posé sur la racine", () => {
   }
 });
 
+test("CABLAGE-G11 : l'enveloppe du tiroir n'impose aucune largeur qui dépasse le menu", () => {
+  /*
+   * ⚠️ DÉFAUT VISUEL MESURÉ LE 01/12/2026, ET CE TEST EXISTE POUR QU'IL NE
+   * REVIENNE PAS. L'enveloppe du tiroir portait `w-64` (256 px) quand
+   * `StudentSidebar` fait `w-60` (240 px) : seize pixels d'enveloppe
+   * transparente restaient à droite du menu, laissant voir la page NON
+   * assombrie — le voile `bg-black/60` ne commençant qu'après l'enveloppe.
+   * D'où une bande verticale grisâtre le long du menu, sur le thème sombre.
+   *
+   * La règle n'est pas « l'enveloppe doit faire 240 px » — ce serait replacer
+   * le même nombre magique à un autre endroit. Elle est : l'enveloppe NE DOIT
+   * PAS imposer de largeur propre, ou alors exactement celle du menu.
+   *
+   * Ce cas vit dans cette suite parce que le tiroir y est déjà éprouvé : c'est
+   * lui qui, ouvert, doit empêcher le geste de s'armer (`CABLAGE-G08`).
+   */
+  const enveloppe = /<div className="([^"]*)">\s*\n\s*<StudentSidebar mobile/.exec(COQUILLE);
+  assert.ok(enveloppe, "l'enveloppe du tiroir est introuvable : la structure a changé");
+  const classesEnveloppe = enveloppe![1]!;
+
+  const MENU = lire("../../components/student/StudentSidebar.tsx");
+  const largeurMenu = /flex h-full (w-\d+) flex-col/.exec(MENU);
+  assert.ok(largeurMenu, "la largeur du menu est introuvable : la structure a changé");
+
+  const largeurEnveloppe = /\bw-(\d+)\b/.exec(classesEnveloppe);
+  if (largeurEnveloppe) {
+    assert.equal(
+      `w-${largeurEnveloppe[1]}`,
+      largeurMenu![1],
+      `l'enveloppe impose w-${largeurEnveloppe[1]} alors que le menu fait ${largeurMenu![1]} : ` +
+        "l'écart laisse une bande non voilée à droite du tiroir",
+    );
+  }
+  // ⚠️ ET ELLE NE DOIT PAS POUVOIR ÊTRE COMPRIMÉE par le voile, qui est en
+  // `flex-1` : sans `shrink-0`, le menu rétrécirait sur un écran étroit.
+  assert.match(classesEnveloppe, /\bshrink-0\b/, "l'enveloppe doit porter shrink-0");
+});
+
 console.log(`\n${passed} test(s) réussi(s), ${failed} échec(s).`);
 if (failed > 0) process.exit(1);
