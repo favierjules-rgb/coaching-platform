@@ -1,10 +1,27 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 
 import { Logo } from "@/components/ui/Logo";
+import { BarreNavigationEleve } from "@/components/student/BarreNavigationEleve";
 import { StudentSidebar } from "@/components/student/StudentSidebar";
+import { barreNavigationAffichee } from "@/lib/student-shell-nav";
+
+/**
+ * ESPACE RÉSERVÉ SOUS LE CONTENU pour la barre du bas (< 1024 px).
+ *
+ * ⚠️ UN BLOC EN FIN DE `main`, PAS UNE MARGE MODIFIÉE : la chaîne de classes
+ * du `main` reste celle d'origine, caractère pour caractère (E28 de
+ * `pwa-echelle-affichage.mts` la lit littéralement). Hauteur = hauteur utile
+ * de la barre (4,125rem, 66 px depuis le 01/12/2026) + safe-area du bas ; s'y ajoute la marge d'origine du `main`
+ * (`max(1.5rem, safe-area)`), qui sépare toujours le dernier élément de la
+ * barre. Mesuré dans Chromium par `barre-navigation-eleve-render.mts`
+ * (R4, R6) : le dernier élément reste au-dessus de la barre, safe area de
+ * 0 et de 34 px.
+ */
+const ESPACE_BARRE = "h-[calc(4.125rem+env(safe-area-inset-bottom))] lg:hidden";
 
 /**
  * Coquille de l'espace élève — refonte visuelle feat/student-training-apple-ui
@@ -18,6 +35,7 @@ import { StudentSidebar } from "@/components/student/StudentSidebar";
  */
 export function StudentShell({ children }: { children: ReactNode }) {
   const [sideOpen, setSideOpen] = useState(false);
+  const avecBarre = barreNavigationAffichee(usePathname());
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -116,8 +134,12 @@ export function StudentShell({ children }: { children: ReactNode }) {
         */}
         <main className="surface-principale-eleve flex-1 overflow-y-auto px-4 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8 lg:px-10 lg:py-10">
           <div className="mx-auto w-full max-w-5xl">{children}</div>
+          {avecBarre && <div aria-hidden="true" data-espace-barre-navigation="" className={ESPACE_BARRE} />}
         </main>
       </div>
+
+      {/* Barre du bas : < 1024 px, hors séance ouverte et plan alimentaire. */}
+      <BarreNavigationEleve />
     </div>
   );
 }
