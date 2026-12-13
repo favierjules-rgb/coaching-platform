@@ -3,6 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ConsumedMeal, ConsumedUnit } from "@/lib/nutrition/consumed";
+import {
+  etatPour,
+  etatsParRepas,
+  type EtatAnalyseRepas,
+} from "@/lib/nutrition/etat-analyse-repas";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import {
   ajouterAlimentCatalogue,
@@ -11,7 +16,10 @@ import {
   creerRepasEleve,
   modifierQuantiteEntree,
   ouvrirRepasPrescrit,
+  enregistrerAnalysePhotoRepas,
+  type EntreeAnalysePhoto,
   enregistrerRepasStructure,
+  lireAnalysesPhotoDesRepas,
   lireCompositionsValidees,
   lireRepasStructuresEnregistres,
   readConsumedMeals,
@@ -70,6 +78,37 @@ export interface ConsumedMealsState {
   readonly effacerErreur: () => void;
 
   readonly ouvrirPrescrit: (mealId: string, date: string) => Promise<string | null>;
+  /**
+   * PHOTO REPAS IA — P3 : écrit au journal, en UNE transaction, les aliments
+   * validés d'une analyse. Rend le nombre de lignes, `0` si rejeu, `null` en
+   * échec. Voir `enregistrerAnalysePhotoRepas`.
+   */
+  readonly enregistrerAnalysePhoto: (
+    analyseId: string,
+    entrees: readonly EntreeAnalysePhoto[],
+  ) => Promise<number | null>;
+  /*
+   * ⚠️ `abandonnerAnalyseIncertaine` SUPPRIMÉE LE 12/12/2026 : l'élève ne peut
+   * plus abandonner une tentative incertaine. La vérification passe par la
+   * route serveur `/api/student/analyse-photo/resolution`.
+   */
+  /**
+   * PHOTO REPAS IA — CORRECTION B-04 : l'état d'analyse d'un repas, LU EN BASE.
+   *
+   * ⚠️ `inconnu` QUAND LA LECTURE A ÉCHOUÉ OU QUE LE REPAS N'A PAS ÉTÉ LU :
+   * l'écran n'affiche alors aucun bouton de lancement.
+   */
+  readonly etatAnalysePhoto: (consumedMealId: string) => EtatAnalyseRepas;
+  /**
+   * Pose le verrou local d'un lancement — B-04. Tant qu'il est posé, l'état
+   * du repas est `running`, quoi que dise la base : refermer et rouvrir la
+   * feuille pendant l'appel ne fait pas réapparaître « Lancer l'analyse ».
+   */
+  readonly debuterAnalysePhoto: (consumedMealId: string) => void;
+  /** Relit la base, lève le verrou local, rend le nouvel état du repas. */
+  readonly terminerAnalysePhoto: (consumedMealId: string) => Promise<EtatAnalyseRepas>;
+  /** Relit la base sans toucher au verrou, rend le nouvel état du repas. */
+  readonly actualiserAnalysePhoto: (consumedMealId: string) => Promise<EtatAnalyseRepas>;
   /**
    * N1.6B — copie la proposition AFFICHÉE dans « Ce que j'ai mangé ».
    *
@@ -174,6 +213,21 @@ export function useConsumedMeals(dates: readonly string[], actif: boolean): Cons
   const [meals, setMeals] = useState<readonly ConsumedMeal[]>([]);
   const [enregistres, setEnregistres] = useState<ReadonlySet<string>>(() => new Set());
   const [validees, setValidees] = useState<ReadonlyMap<string, CompositionValidee>>(() => new Map());
+  /**
+   * B-04 — les états d'analyse photo, par repas. `null` : lecture impossible,
+   * donc TOUS les repas sont `inconnu` et aucun lancement n'est proposé.
+   */
+  const [etatsAnalyse, setEtatsAnalyse] = useState<ReadonlyMap<string, EtatAnalyseRepas> | null>(
+    null,
+  );
+  const [lancements, setLancements] = useState<ReadonlySet<string>>(() => new Set());
+  /*
+   * ⚠️ DOUBLÉS PAR DES `ref`, LUS SEULEMENT DANS LES CALLBACKS ASYNCHRONES :
+   * après `await charger()`, la fermeture de l'appelant porte encore l'état
+   * d'avant la relecture. Le rendu, lui, lit les états React.
+   */
+  const etatsRef = useRef<ReadonlyMap<string, EtatAnalyseRepas> | null>(null);
+  const lancementsRef = useRef<ReadonlySet<string>>(new Set());
 
   const requête = useRef(0);
   const enCoursRef = useRef(false);
@@ -186,6 +240,8 @@ export function useConsumedMeals(dates: readonly string[], actif: boolean): Cons
       setMeals([]);
       setEnregistres(new Set());
       setValidees(new Map());
+      etatsRef.current = new Map();
+      setEtatsAnalyse(etatsRef.current);
       setLoading(false);
       return;
     }
@@ -209,8 +265,26 @@ export function useConsumedMeals(dates: readonly string[], actif: boolean): Cons
       // ⚠️ C0 — LA COMPOSITION VALIDÉE REJOINT LE MÊME LOT. Elle décrit le même
       // écran que les deux autres : la charger à part laisserait une fenêtre
       // où le bouton dirait « valider » sur un repas déjà validé.
-      const [lus, marques, compositions] = await Promise.all([
-        readConsumedMeals(supabase, clé.split(","), { portee: "eleve-connecte" }),
+      //
+      // ⚠️ B-04 — L'ÉTAT D'ANALYSE PHOTO REJOINT LE MÊME LOT, pour la même
+      // raison : chargé à part, il laisserait une fenêtre où « Lancer
+      // l'analyse » s'afficherait sur un repas déjà analysé. Il dépend des
+      // identifiants de repas, donc il est chaîné à leur lecture — mais les
+      // états React ne sont posés qu'une fois TOUT lu.
+      const [{ lus, etats }, marques, compositions] = await Promise.all([
+        readConsumedMeals(supabase, clé.split(","), { portee: "eleve-connecte" }).then(
+          async (repasLus) => {
+            const ids = repasLus.map((r) => r.id);
+            try {
+              const { lignes, enregistrees } = await lireAnalysesPhotoDesRepas(supabase, ids);
+              return { lus: repasLus, etats: etatsParRepas(ids, lignes, enregistrees) };
+            } catch {
+              // ⚠️ FERMÉ PAR DÉFAUT : une lecture ratée n'est pas « aucune
+              // analyse ». `null` rend tous les repas `inconnu`.
+              return { lus: repasLus, etats: null };
+            }
+          },
+        ),
         lireRepasStructuresEnregistres(supabase, clé.split(",")),
         lireCompositionsValidees(supabase, clé.split(",")),
       ]);
@@ -218,6 +292,8 @@ export function useConsumedMeals(dates: readonly string[], actif: boolean): Cons
       setMeals(lus);
       setEnregistres(marques);
       setValidees(compositions);
+      etatsRef.current = etats;
+      setEtatsAnalyse(etats);
       setError(null);
     } catch (erreur) {
       if (requête.current !== numéro) return;
@@ -284,7 +360,32 @@ export function useConsumedMeals(dates: readonly string[], actif: boolean): Cons
     refetch: charger,
     effacerErreur: () => setError(null),
 
+    etatAnalysePhoto: (id) => etatPour(etatsAnalyse, lancements, id),
+    debuterAnalysePhoto: (id) => {
+      const suivants = new Set(lancementsRef.current);
+      suivants.add(id);
+      lancementsRef.current = suivants;
+      setLancements(suivants);
+    },
+    terminerAnalysePhoto: async (id) => {
+      // ⚠️ LA RELECTURE PRÉCÈDE LA LEVÉE DU VERROU : dans l'ordre inverse, un
+      // rendu intermédiaire montrerait l'ancien état de la base — `aucune` —
+      // et le bouton de lancement le temps d'un aller-retour.
+      await charger();
+      const suivants = new Set(lancementsRef.current);
+      suivants.delete(id);
+      lancementsRef.current = suivants;
+      setLancements(suivants);
+      return etatPour(etatsRef.current, suivants, id);
+    },
+    actualiserAnalysePhoto: async (id) => {
+      await charger();
+      return etatPour(etatsRef.current, lancementsRef.current, id);
+    },
+
     ouvrirPrescrit: (mealId, date) => écrire((c) => ouvrirRepasPrescrit(c, mealId, date)),
+    enregistrerAnalysePhoto: (analyseId, entrees) =>
+      écrire((c) => enregistrerAnalysePhotoRepas(c, analyseId, entrees)),
     enregistrerRepasStructure: (mealId, date, items) =>
       écrire((c) => enregistrerRepasStructure(c, mealId, date, items)),
     validerChoixRepas: (mealId, date, items) =>

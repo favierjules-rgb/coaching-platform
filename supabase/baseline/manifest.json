@@ -133,7 +133,15 @@
     "20261102090000_mode_presentiel_tracabilite.sql",
     "20261115090000_lot1_multi_coach_ajout.sql",
     "20261119090000_b2_revoquer_anon_fonctions_m1.sql",
-    "20261119091000_b1_decoupage_nom_coach.sql"
+    "20261119091000_b1_decoupage_nom_coach.sql",
+    "20261207090000_analyses_photo_repas.sql",
+    "20261208090000_analyse_photo_cle_idempotence.sql",
+    "20261209090000_analyse_photo_etat_incertain.sql",
+    "20261210090000_analyse_photo_verrous_concurrence.sql",
+    "20261211090000_analyse_photo_transitions_serveur.sql",
+    "20261212090000_analyse_photo_resolution_incertaine.sql",
+    "20261213090000_analyse_photo_reserves_audit_final.sql",
+    "20261214090000_analyse_photo_registre_quotas.sql"
   ],
   "garanties_de_contenu": {
     "insert_de_donnees_metier": 0,

@@ -214,6 +214,13 @@ function rendreSemaine(
 ): string {
   const [lundi, mardi, mercredi, jeudi, vendredi, samedi, dimanche] = semaine.dates;
   const suivi: SuiviConsommation = {
+    /* PHOTO REPAS IA — P3 : un callback de plus sur `SuiviConsommation`
+       depuis les corrections de l'audit (écriture transactionnelle d'une
+       analyse validée). Inerte ici : cette suite ne teste pas l'analyse photo.
+       ⚠️ `onAbandonnerAnalyse` retiré le 12/12/2026 : la propriété n'existe
+       plus (l'élève ne peut plus abandonner une tentative incertaine). Ce
+       n'était pas une assertion, seulement une doublure inerte. */
+    onEnregistrerAnalyse: async () => 0,
     datesParJour: {
       monday: lundi,
       tuesday: mardi,

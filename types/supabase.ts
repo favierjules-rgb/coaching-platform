@@ -2710,6 +2710,81 @@ export interface Database {
         Args: { p_appointment_id: string; p_new_start_at: string; p_new_end_at: string; p_ics_uid: string };
         Returns: string | null;
       };
+      /*
+       * PHOTO REPAS IA — LOT P1. Les deux fonctions de
+       * supabase/migrations/20261207090000_analyses_photo_repas.sql. Elles
+       * sont décrites ici parce que ce fichier est tenu à la main, fonction
+       * par fonction (voir l'en-tête) : sans elles, `supabase.rpc()` refuse
+       * leur nom, ce qui est précisément le contrôle recherché.
+       *
+       * ⚠️ `ouvrir_analyse_photo` rend une LIGNE COMPOSITE, pas un scalaire.
+       * Les trois champs portent les noms SQL, pas des noms TypeScript : la
+       * traduction se fait dans lib/supabase/analyses-photo.ts.
+       */
+      ouvrir_analyse_photo: {
+        Args: {
+          p_consumed_meal_id: string;
+          p_idempotency_key: string;
+        };
+        Returns: {
+          code: string;
+          analyse_id: string | null;
+          analyses_du_jour: number;
+        };
+      };
+      /*
+       * ⚠️ 11/12/2026 — les trois transitions internes sont remplacées par des
+       * variantes `_serveur`, exécutables par `service_role` seul (migration
+       * 20261211090000). Les anciens noms sont RETIRÉS de ce fichier : le
+       * compilateur refuse désormais de les appeler, et c'est le contrôle.
+       */
+      cloturer_analyse_photo_serveur: {
+        Args: {
+          p_student_id: string;
+          p_analyse_id: string;
+          p_status: string;
+          p_model: string | null;
+          p_usage: unknown;
+          p_result: unknown;
+          p_error_code: string | null;
+          /* Ajouté le 12/12/2026 (migration 20261213090000, réserve R-1). */
+          p_details_refus: unknown;
+        };
+        Returns: boolean;
+      };
+      /*
+       * PHOTO REPAS IA — LOT P3, corrections de l'audit indépendant. Les
+       * quatre fonctions de
+       * supabase/migrations/20261209090000_analyse_photo_etat_incertain.sql.
+       *
+       * ⚠️ DÉCLARÉES ICI PARCE QUE `supabase.rpc()` REFUSE UN NOM INCONNU :
+       * c'est ce refus, au compilateur, qui empêche d'appeler une fonction
+       * dont la migration n'aurait pas été écrite.
+       */
+      marquer_appel_emis_serveur: {
+        Args: { p_student_id: string; p_analyse_id: string };
+        Returns: boolean;
+      };
+      reprendre_analyses_orphelines_serveur: {
+        Args: { p_student_id: string };
+        Returns: number;
+      };
+      /*
+       * ⚠️ 12/12/2026 — `abandonner_analyse_incertaine` est SUPPRIMÉE et retirée
+       * d'ici : le compilateur refuse de l'appeler. La résolution d'une
+       * tentative incertaine est réservée au serveur (migration 20261212090000).
+       */
+      resoudre_analyse_incertaine_serveur: {
+        Args: { p_student_id: string; p_analyse_id: string };
+        Returns: string;
+      };
+      enregistrer_analyse_photo: {
+        Args: {
+          p_analyse_id: string;
+          p_entrees: unknown;
+        };
+        Returns: number;
+      };
       reserver_creneau_eleve: {
         Args: {
           p_availability_id: string;
