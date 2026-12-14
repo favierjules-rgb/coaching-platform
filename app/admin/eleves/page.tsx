@@ -5,14 +5,17 @@ import Link from "next/link";
 import { Eye, Users } from "lucide-react";
 
 import { AssignContentToStudentModal } from "@/components/admin/AssignContentToStudentModal";
+import { CaseAccesPhotoIa } from "@/components/admin/CaseAccesPhotoIa";
 import { CreateStudentModal } from "@/components/admin/CreateStudentModal";
 import { FilterButtons, SearchInput } from "@/components/admin/SearchAndFilters";
 import { StatusBadge, studentStatusTone } from "@/components/admin/StatusBadge";
 import { useAdminData } from "@/hooks/useAdminData";
 import { useContentAssignment } from "@/hooks/useContentAssignment";
+import { useAccesPhotoIa } from "@/hooks/useAccesPhotoIa";
 import { useGuardedNutritionAssignment } from "@/hooks/useGuardedNutritionAssignment";
 import { useSupabaseNutritionPlans } from "@/hooks/useSupabaseNutritionPlans";
 import { useSupabaseProgramsSummary } from "@/hooks/useSupabaseProgramsSummary";
+import { useStaffContext } from "@/hooks/useStaffContext";
 import { useSupabaseStudents } from "@/hooks/useSupabaseStudents";
 import { formatDate, fullName, matchesStudentSearch, studentStatusLabels, weightProgressLabel } from "@/lib/admin";
 import { paymentSummaryLabel } from "@/lib/payments";
@@ -81,6 +84,30 @@ export default function AdminStudentsPage() {
   );
   const guardedNutrition = useGuardedNutritionAssignment(baseSetAssignment, nutritionVersionsById);
   const handleSetAssignment = guardedNutrition.setAssignment;
+
+  /*
+   * PHOTO IA — LOT 2 (13/12/2026) : la case « Accès Photo IA ».
+   *
+   * ⚠️ QUI VOIT UNE CASE MODIFIABLE (D-1). L'administrateur, et le coach dont
+   * la fiche est `admin` ou `assistant` : la RLS de `students` ne lui montre
+   * que SES élèves (`coach_id = current_staff_id()`), donc chaque ligne de sa
+   * liste est un élève dont il est le coach principal. Un collaborateur ne voit
+   * aucune case. Ce n'est qu'un affichage : `definir_acces_photo_ia` refuse en
+   * base tout appelant hors périmètre, quoi que montre l'écran.
+   *
+   * ⚠️ HORS SUPABASE (données de démonstration), AUCUNE CASE : il n'y aurait
+   * rien à écrire, et une case qui ne persiste pas mentirait.
+   */
+  const staff = useStaffContext();
+  const peutGererPhotoIa =
+    supabaseActive &&
+    !staff.chargement &&
+    !staff.mecanismeIndisponible &&
+    (staff.estAdmin || staff.role === "admin" || staff.role === "assistant");
+  const accesPhotoIa = useAccesPhotoIa(
+    students.map((s) => s.id),
+    peutGererPhotoIa,
+  );
 
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("tous");
@@ -186,6 +213,14 @@ export default function AdminStudentsPage() {
                     <span className="block break-words text-sm text-foreground">{paymentSummaryLabel(student.paymentProfile)}</span>
                   </div>
                 </div>
+                {peutGererPhotoIa && (
+                  <CaseAccesPhotoIa
+                    studentId={student.id}
+                    nom={fullName(student)}
+                    enCoaching={student.accessType === "coaching"}
+                    etat={accesPhotoIa}
+                  />
+                )}
                 <div className="flex flex-none flex-wrap items-center gap-2">
                   <Link
                     href={`/admin/eleves/${student.id}`}

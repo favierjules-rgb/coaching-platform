@@ -7,6 +7,8 @@ import {
   type ConsumedUnit,
   CONSUMED_UNITS,
 } from "@/lib/nutrition/consumed";
+import { estStatutAnalyse } from "@/lib/nutrition/droit-analyse";
+import type { LigneAnalysePhoto } from "@/lib/nutrition/etat-analyse-repas";
 import { MEAL_SLOT_KEYS, type MealSlotKey } from "@/lib/nutrition/meal-distribution";
 import {
   classerProduits,
@@ -497,6 +499,139 @@ export function ouvrirRepasPrescrit(
     p_meal_id: mealId,
     p_consumed_on: date,
   });
+}
+
+/* ═══════════════════ PHOTO REPAS IA — P3 ═══════════════════ */
+
+/** Une entrée de journal, telle que `enregistrer_analyse_photo` l'attend. */
+export interface EntreeAnalysePhoto {
+  readonly source_type: "catalog_food" | "product" | "free";
+  readonly food_id?: string;
+  readonly product_id?: string;
+  readonly label?: string;
+  readonly quantity: number;
+  readonly unit: string;
+  readonly protein_per_100?: number;
+  readonly carb_per_100?: number;
+  readonly fat_per_100?: number;
+}
+
+/**
+ * Écrit au journal les aliments validés d'une analyse — EN UNE TRANSACTION.
+ *
+ * ⚠️ UN SEUL APPEL POUR TOUTE LA LISTE — CORRECTIONS A-P3-03 ET A-P3-07. La
+ * première rédaction de P3 bouclait côté navigateur sur les trois RPC : un
+ * échec au troisième aliment laissait les deux premiers écrits, et le second
+ * appui les dupliquait. La fonction SQL écrit tout ou rien, estampille chaque
+ * ligne avec `analysis_id`, et ne refait rien si cette analyse est déjà
+ * enregistrée.
+ *
+ * ⚠️ APPELÉE DEPUIS LE NAVIGATEUR, comme les trois RPC du journal qu'elle
+ * enveloppe : la fonction est `security definer` et dérive l'élève par
+ * `current_student_id()`. Aucun `service_role`, aucune nouvelle route.
+ *
+ * Rend le nombre de lignes écrites, `0` si c'était un rejeu.
+ */
+export async function enregistrerAnalysePhotoRepas(
+  supabase: TypedSupabaseClient,
+  analyseId: string,
+  entrees: readonly EntreeAnalysePhoto[],
+): Promise<number> {
+  const lignes = await appeler<number>(supabase, "enregistrer_analyse_photo", {
+    p_analyse_id: analyseId,
+    p_entrees: entrees,
+  });
+  if (lignes < 0) {
+    throw new RpcConsommationError("ANALYSE_REFUSEE", "analyse refusée");
+  }
+  return lignes;
+}
+
+/*
+ * ⚠️ `abandonnerAnalyseIncertaineRepas` A ÉTÉ SUPPRIMÉE LE 12/12/2026. Décision
+ * définitive : un étudiant ne peut jamais transformer lui-même une tentative
+ * `uncertain` en `failed`. La fonction SQL qu'elle appelait est supprimée
+ * (migration 20261212090000) ; la résolution passe par le serveur, sur preuve.
+ */
+
+/**
+ * Les tentatives d'analyse photo des repas donnés, et celles déjà au journal.
+ * CORRECTION B-04.
+ *
+ * ⚠️ AVANT CETTE FONCTION, AUCUNE LECTURE N'EXISTAIT CÔTÉ ÉCRAN :
+ * `lireAnalyseActive` (module serveur) n'était appelée nulle part, et la
+ * propriété `analyseDejaFaite` valait toujours `false`.
+ *
+ * ⚠️ LA RLS FAIT LE CLOISONNEMENT, PAS CE FILTRE. `meal_photo_analyses` est
+ * lisible par `authenticated` (grant `select` de P1) sous la policy
+ * `meal_photo_analyses_read_own_student` : l'élève ne lit que les siennes.
+ * Le filtre sur `consumed_meal_id` borne la lecture aux repas affichés.
+ *
+ * ⚠️ TOUTES LES TENTATIVES SONT LUES, PAS SEULEMENT LES ACTIVES. La lecture
+ * serveur `lireAnalyseActive` filtre `running` et `succeeded` et ignore donc
+ * `uncertain` : un repas bloqué y apparaît libre. Ici, le choix de l'état se
+ * fait dans `etatDepuisLignes`, qui connaît les quatre statuts.
+ *
+ * ⚠️ UNE LECTURE RATÉE LÈVE, ELLE NE REND PAS « AUCUNE ANALYSE ». Rendre une
+ * liste vide ferait réapparaître « Lancer l'analyse » sur un repas peut-être
+ * déjà analysé ; l'appelant traduit l'exception en état `inconnu`, fermé.
+ */
+export async function lireAnalysesPhotoDesRepas(
+  supabase: TypedSupabaseClient,
+  consumedMealIds: readonly string[],
+): Promise<{
+  readonly lignes: readonly LigneAnalysePhoto[];
+  readonly enregistrees: ReadonlySet<string>;
+}> {
+  if (consumedMealIds.length === 0) return { lignes: [], enregistrees: new Set() };
+  const { data, error } = await supabase
+    .from("meal_photo_analyses")
+    .select("id, consumed_meal_id, status, error_code, result, created_at, appel_emis")
+    .in("consumed_meal_id", [...consumedMealIds])
+    .order("created_at", { ascending: false });
+  devWarn("lireAnalysesPhotoDesRepas (meal_photo_analyses)", error);
+  if (error) throw new Error("ANALYSES_ILLISIBLES");
+
+  const brutes = (data ?? []) as unknown as {
+    id: string;
+    consumed_meal_id: string;
+    status: string;
+    error_code: string | null;
+    result: unknown;
+    created_at: string;
+    appel_emis: boolean | null;
+  }[];
+  const lignes: LigneAnalysePhoto[] = [];
+  for (const l of brutes) {
+    // ⚠️ UN STATUT INCONNU REND TOUTE LA LECTURE ILLISIBLE. L'ignorer
+    // laisserait croire le repas libre alors qu'une tentative l'occupe peut-être.
+    if (!estStatutAnalyse(l.status)) throw new Error("ANALYSES_ILLISIBLES");
+    lignes.push({
+      id: l.id,
+      consumedMealId: l.consumed_meal_id,
+      statut: l.status,
+      errorCode: l.error_code,
+      result: l.result,
+      creeeLe: l.created_at,
+      // ⚠️ UNE VALEUR ABSENTE VAUT « PEUT-ÊTRE ÉMIS » : c'est le sens prudent.
+      appelEmis: l.appel_emis !== false,
+    });
+  }
+
+  const reussies = lignes.filter((l) => l.statut === "succeeded").map((l) => l.id);
+  if (reussies.length === 0) return { lignes, enregistrees: new Set() };
+  const { data: entrees, error: erreurEntrees } = await supabase
+    .from("meal_entries")
+    .select("analysis_id")
+    .in("analysis_id", reussies);
+  devWarn("lireAnalysesPhotoDesRepas (meal_entries)", erreurEntrees);
+  if (erreurEntrees) throw new Error("ANALYSES_ILLISIBLES");
+  const enregistrees = new Set(
+    ((entrees ?? []) as unknown as { analysis_id: string | null }[])
+      .map((e) => e.analysis_id)
+      .filter((id): id is string => id !== null),
+  );
+  return { lignes, enregistrees };
 }
 
 export function creerRepasEleve(

@@ -17,6 +17,8 @@ import { type ResumeSemaine, resumeSemaine, semaineContenant, libelleSemaine } f
 import type { RaccourcisAlimentsUI } from "@/components/student/AddFoodSheet";
 import { NBSP, formatIntegerFr } from "@/lib/nutrition/basis-points";
 import { cleDeComposition } from "@/lib/nutrition/meal-choice-selection";
+import type { EntreeJournal } from "@/lib/nutrition/analyse-photo-client";
+import type { SuiviAnalysePhoto } from "@/lib/nutrition/etat-analyse-repas";
 import {
   type ConsumedMeal,
   type ConsumedUnit,
@@ -70,6 +72,17 @@ export interface SuiviConsommation {
   readonly erreur: string | null;
   readonly onEffacerErreur: () => void;
   readonly onOuvrirPrescrit: (mealId: string, date: string) => Promise<string | null>;
+  /** PHOTO REPAS IA — P3 : écriture transactionnelle d'une analyse validée. */
+  readonly onEnregistrerAnalyse: (
+    analyseId: string,
+    entrees: readonly EntreeJournal[],
+  ) => Promise<number | null>;
+  /**
+   * PHOTO REPAS IA — CORRECTION B-04 : l'état d'analyse de chaque repas, lu en
+   * base, et le verrou de lancement. Transmis tel quel à chaque repas, prescrit
+   * comme libre.
+   */
+  readonly analysePhoto?: SuiviAnalysePhoto;
   readonly onCreerRepas: (date: string, libellé: string) => Promise<string | null>;
   readonly onRenommerRepas: (consumedMealId: string, libellé: string) => Promise<boolean>;
   readonly onSupprimerRepas: (consumedMealId: string) => Promise<boolean>;
@@ -464,6 +477,8 @@ export function StudentPrescribedWeek({
                         onCorriger={suivi.onCorriger}
                         onSupprimerAliment={suivi.onSupprimerAliment}
                         onEffacerErreur={suivi.onEffacerErreur}
+                        onEnregistrerAnalyse={suivi.onEnregistrerAnalyse}
+                        analysePhoto={suivi.analysePhoto}
                         raccourcis={suivi.raccourcis}
                       />
                     )}
@@ -526,6 +541,8 @@ function BlocRepasLibres({
           repas={repas}
           enCours={suivi.enCours}
           erreur={suivi.erreur}
+          onEnregistrerAnalyse={suivi.onEnregistrerAnalyse}
+          analysePhoto={suivi.analysePhoto}
           onRenommer={(libellé) => suivi.onRenommerRepas(repas.id, libellé)}
           onSupprimerRepas={() => suivi.onSupprimerRepas(repas.id)}
           onAjouterCatalogue={suivi.onAjouterCatalogue}

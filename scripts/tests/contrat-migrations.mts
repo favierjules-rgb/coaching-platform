@@ -745,6 +745,121 @@ export const MIGRATION_B2_REVOCATION_ANON =
 export const MIGRATION_B1_DECOUPAGE_NOM_COACH =
   "20261119091000_b1_decoupage_nom_coach.sql";
 
+/**
+ * PHOTO REPAS IA — migration du LOT P1, « droit d'analyse par photo ».
+ *
+ * ⚠️ RAISON DE LA MISE À JOUR DE CE SCELLÉ, ÉCRITE COMME L'EXIGE
+ * L'INSTRUCTION PROJET N° 7. Cette migration crée `meal_photo_analyses`, ses
+ * deux index partiels, ses policies et ses deux fonctions, et ajoute la
+ * colonne NULLABLE `meal_entries.analysis_id`. Elle ne modifie aucune table
+ * existante au-delà de cet ajout, et ne touche NI `source_type` NI ses
+ * contraintes. Décisions : P0 du 07/12/2026, plafond de 10 validé par Jules.
+ *
+ * ⚠️ `EMPREINTE_HISTORIQUE` NE BOUGE PAS, et c'est vérifiable : la migration
+ * est POSTÉRIEURE à C0.1, donc hors de l'empreinte de l'historique. Le compte
+ * ET la liste bougent ENSEMBLE, sans quoi `historique.length` — qui vaut
+ * `NOMBRE_DE_MIGRATIONS - 1 - MIGRATIONS_APRES_C0_1.length` — changerait et
+ * ferait rougir les points 2, 5 et 6 du contrat.
+ *
+ * ⚠️ LE NOM ÉVITE DEUX PIÈGES DÉJÀ DOCUMENTÉS : il ne contient pas « lot1 »,
+ * qui ferait rougir TEXTE-01 de `affectation-multi-coach.mts`, ni aucun des
+ * motifs COURSES (`prix`, `panier`, `_c1_`…), qui le rangerait de force dans
+ * `MIGRATIONS_COURSES`.
+ */
+export const MIGRATION_ANALYSES_PHOTO_REPAS =
+  "20261207090000_analyses_photo_repas.sql";
+
+/**
+ * P3 — correction de l'anomalie A-01 : une clé d'idempotence vide est refusée
+ * par un VERDICT (`cle_invalide`) au lieu de lever une exception PostgreSQL.
+ *
+ * ⚠️ ELLE NE TOUCHE AUCUNE TABLE ET AUCUN PRIVILÈGE : elle remplace une seule
+ * fonction et réécrit deux commentaires. C'est la raison pour laquelle elle
+ * n'apparaît dans AUCUNE des garanties de contenu du manifeste.
+ */
+export const MIGRATION_ANALYSE_PHOTO_CLE_IDEMPOTENCE =
+  "20261208090000_analyse_photo_cle_idempotence.sql";
+
+/**
+ * P3 — corrections de l'audit indépendant : l'état `uncertain`, le compteur
+ * technique d'appels émis, la reprise des orphelines et l'écriture atomique du
+ * journal.
+ *
+ * ⚠️ ELLE TOUCHE DES CONTRAINTES ET DES INDEX, contrairement aux deux
+ * précédentes : la contrainte de statut gagne une valeur, et les deux index
+ * partiels deviennent restreints aux états actifs. C'est pourquoi elle est une
+ * migration à part et non une réécriture.
+ */
+export const MIGRATION_ANALYSE_PHOTO_ETAT_INCERTAIN =
+  "20261209090000_analyse_photo_etat_incertain.sql";
+
+/**
+ * P3 — corrections B-01 et B-02 du second audit indépendant : verrou de ligne
+ * dans `enregistrer_analyse_photo`, verrou consultatif et recomptage dans
+ * `marquer_appel_emis`.
+ *
+ * ⚠️ ELLE NE TOUCHE AUCUNE TABLE, AUCUN INDEX, AUCUNE POLICY, AUCUN PRIVILÈGE :
+ * elle remplace deux fonctions à signature identique, si bien que les droits
+ * posés par la migration précédente sont conservés. Vérifié par exécution sur
+ * PostgreSQL 17.12 (contrôles W-05 à W-09 du banc complet).
+ */
+export const MIGRATION_ANALYSE_PHOTO_VERROUS_CONCURRENCE =
+  "20261210090000_analyse_photo_verrous_concurrence.sql";
+
+/**
+ * P3 — levée des réserves du 11/12/2026 : jour de référence à la bascule de
+ * minuit, et transitions internes réservées au serveur.
+ *
+ * ⚠️ ELLE SUPPRIME TROIS FONCTIONS (`cloturer_analyse_photo`,
+ * `marquer_appel_emis`, `reprendre_analyses_orphelines`) et en crée trois
+ * variantes `_serveur`, exécutables par `service_role` seul. Aucune table,
+ * aucun index, aucune policy. Vérifié par exécution sur PostgreSQL 17.12.
+ */
+export const MIGRATION_ANALYSE_PHOTO_TRANSITIONS_SERVEUR =
+  "20261211090000_analyse_photo_transitions_serveur.sql";
+
+/**
+ * P3 — décision définitive du 12/12/2026 : l'élève ne peut plus abandonner une
+ * tentative `uncertain`. Supprime `abandonner_analyse_incertaine`, crée
+ * `resoudre_analyse_incertaine_serveur` (service_role seul, résolution sur
+ * preuve `appel_emis = false`) et le journal append-only
+ * `meal_photo_analysis_resolutions`.
+ *
+ * ⚠️ ELLE CRÉE UNE TABLE — la première depuis P1 dans ce chantier — sans
+ * aucun droit client. Aucune table existante n'est modifiée.
+ */
+export const MIGRATION_ANALYSE_PHOTO_RESOLUTION_INCERTAINE =
+  "20261212090000_analyse_photo_resolution_incertaine.sql";
+
+/**
+ * P3 — réserves de l'audit indépendant final, 12/12/2026. Ajoute la colonne
+ * `details_refus` (stop_details d'un refus du modèle), recrée
+ * `cloturer_analyse_photo_serveur` avec un huitième paramètre, et ne laisse
+ * à service_role que `select` sur le journal des résolutions.
+ */
+export const MIGRATION_ANALYSE_PHOTO_RESERVES_AUDIT_FINAL =
+  "20261213090000_analyse_photo_reserves_audit_final.sql";
+
+/**
+ * P3 — registre des quotas, 13/12/2026 (R-COMPTEUR). Crée
+ * `meal_photo_quota_consumptions`, sans clé étrangère vers les repas ni les
+ * tentatives ; les deux plafonds y sont comptés, et la suppression d'un repas
+ * ne restitue plus aucun droit. Rend le marquage strictement idempotent et
+ * retire `details_refus` de la lecture client.
+ */
+export const MIGRATION_ANALYSE_PHOTO_REGISTRE_QUOTAS =
+  "20261214090000_analyse_photo_registre_quotas.sql";
+
+/**
+ * Photo IA, lot 2 — autorisations individuelles, 13/12/2026. Crée
+ * `photo_ia_autorisations` (absence de ligne = accès interdit), les fonctions
+ * `photo_ia_autorisee` (serveur) et `definir_acces_photo_ia` (administrateur ou
+ * coach principal), et redéfinit `ouvrir_analyse_photo` avec le verdict
+ * `non_autorise`, avant le verrou et toute insertion.
+ */
+export const MIGRATION_PHOTO_IA_AUTORISATIONS =
+  "20261214100000_photo_ia_autorisations.sql";
+
 export const MIGRATIONS_COURSES: readonly string[] = [
   MIGRATION_C2,
   MIGRATION_C3,
@@ -806,6 +921,15 @@ export const MIGRATIONS_APRES_C0_1: readonly string[] = [
   MIGRATION_LOT1_M1_AJOUT,
   MIGRATION_B2_REVOCATION_ANON,
   MIGRATION_B1_DECOUPAGE_NOM_COACH,
+  MIGRATION_ANALYSES_PHOTO_REPAS,
+  MIGRATION_ANALYSE_PHOTO_CLE_IDEMPOTENCE,
+  MIGRATION_ANALYSE_PHOTO_ETAT_INCERTAIN,
+  MIGRATION_ANALYSE_PHOTO_VERROUS_CONCURRENCE,
+  MIGRATION_ANALYSE_PHOTO_TRANSITIONS_SERVEUR,
+  MIGRATION_ANALYSE_PHOTO_RESOLUTION_INCERTAINE,
+  MIGRATION_ANALYSE_PHOTO_RESERVES_AUDIT_FINAL,
+  MIGRATION_ANALYSE_PHOTO_REGISTRE_QUOTAS,
+  MIGRATION_PHOTO_IA_AUTORISATIONS,
 ];
 
 /**
@@ -841,7 +965,64 @@ export const MIGRATIONS_APRES_C0_1: readonly string[] = [
  * `EMPREINTE_HISTORIQUE` reste INCHANGÉE : les deux migrations sont
  * postérieures à C0.1, elles n'entrent pas dans l'empreinte de l'historique.
  */
-export const NOMBRE_DE_MIGRATIONS = 127;
+/*
+ * ⚠️ 129 DEPUIS LE 08/12/2026, ET LE COMPTE EST LA RAISON D'ÊTRE DE CE
+ * FICHIER. La migration ajoutée est
+ * `20261208090000_analyse_photo_cle_idempotence.sql` (P3, correction A-01).
+ * Modifier ce nombre sans ajouter le fichier, ou l'inverse, fait échouer le
+ * contrôle — c'est exactement ce qu'on lui demande.
+ */
+/*
+ * ⚠️ 130 DEPUIS LE 09/12/2026 : la migration corrective de l'audit
+ * (`20261209090000_analyse_photo_etat_incertain.sql`) s'ajoute aux 129.
+ */
+/*
+ * ⚠️ 131 DEPUIS LE 10/12/2026 — RAISON ÉCRITE (instruction projet n° 7).
+ * La migration `20261210090000_analyse_photo_verrous_concurrence.sql` corrige
+ * B-01 (doublons au journal : 73/100 mesurés sur PostgreSQL 17.12, 0/100
+ * après) et B-02 (dépassement du plafond technique : 19/100 mesurés, 0/100
+ * après). Elle est inscrite en face dans `MIGRATIONS_APRES_C0_1`, si bien que
+ * `EMPREINTE_HISTORIQUE` reste inchangée : la migration est postérieure à C0.1.
+ */
+/*
+ * ⚠️ 132 DEPUIS LE 11/12/2026 — RAISON ÉCRITE (instruction projet n° 7).
+ * La migration `20261211090000_analyse_photo_transitions_serveur.sql` lève
+ * deux réserves du lot final : le plafond technique devient strict à la
+ * bascule de minuit (le jour de référence est celui de la tentative), et les
+ * trois transitions internes ne sont plus exécutables par l'élève. Inscrite
+ * en face dans `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
+ */
+/*
+ * ⚠️ 133 DEPUIS LE 12/12/2026 — RAISON ÉCRITE (instruction projet n° 7).
+ * La migration `20261212090000_analyse_photo_resolution_incertaine.sql`
+ * applique la décision définitive : l'élève ne transforme plus jamais une
+ * tentative `uncertain` en `failed`. Inscrite en face dans
+ * `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
+ */
+/*
+ * ⚠️ 134 DEPUIS LE 12/12/2026 (SOIR) — RAISON ÉCRITE (instruction projet n° 7).
+ * La migration `20261213090000_analyse_photo_reserves_audit_final.sql` lève
+ * les réserves R-1 (conservation des `stop_details` d'un refus du modèle) et
+ * R-3 (droits du journal des résolutions : `select` seul pour service_role)
+ * de l'audit indépendant final. Inscrite en face dans
+ * `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
+ */
+/*
+ * ⚠️ 135 DEPUIS LE 13/12/2026 — RAISON ÉCRITE (instruction projet n° 7).
+ * La migration `20261214090000_analyse_photo_registre_quotas.sql` corrige
+ * R-COMPTEUR (plafonds contournables par la suppression d'un repas libre :
+ * 25 appels autorisés pour un plafond de 20, mesuré sur PostgreSQL 17.12).
+ * Inscrite en face dans `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE`
+ * inchangée.
+ */
+/*
+ * ⚠️ 136 DEPUIS LE 13/12/2026 (LOT 2) — RAISON ÉCRITE (instruction projet n° 7).
+ * La migration `20261214100000_photo_ia_autorisations.sql` ajoute
+ * l'autorisation individuelle Photo IA par élève (décisions D-1 à D-4 du lot 2)
+ * et le verdict `non_autorise` d'`ouvrir_analyse_photo`. Inscrite en face dans
+ * `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
+ */
+export const NOMBRE_DE_MIGRATIONS = 136;
 
 /**
  * L'empreinte des 79 migrations ANTÉRIEURES à C0.1, dans l'ordre.

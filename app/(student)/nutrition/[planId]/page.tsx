@@ -219,6 +219,20 @@ export default function NutritionPlanDetailPage() {
                 erreur: consommation.error,
                 onEffacerErreur: consommation.effacerErreur,
                 onOuvrirPrescrit: consommation.ouvrirPrescrit,
+                /* PHOTO REPAS IA — P3 : l'écriture au journal d'une analyse
+                   validée passe par la RPC transactionnelle. L'abandon d'une
+                   tentative incertaine par l'élève n'existe plus (12/12/2026). */
+                onEnregistrerAnalyse: consommation.enregistrerAnalysePhoto,
+                /* CORRECTION B-04 : l'état d'analyse de chaque repas, relu en
+                   base dans le même lot que la consommation, et le verrou de
+                   lancement qui survit au remontage des feuilles. */
+                analysePhoto: {
+                  etat: consommation.etatAnalysePhoto,
+                  debuter: consommation.debuterAnalysePhoto,
+                  terminer: consommation.terminerAnalysePhoto,
+                  actualiser: consommation.actualiserAnalysePhoto,
+                  accesAutorise: consommation.accesPhotoIa,
+                },
                 onCreerRepas: consommation.creerRepas,
                 onRenommerRepas: consommation.renommerRepas,
                 onSupprimerRepas: consommation.supprimerRepas,

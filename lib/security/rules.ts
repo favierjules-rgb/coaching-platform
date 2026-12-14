@@ -326,3 +326,58 @@ export const CONTACT_NFC_TOUR_OUVERTURE_IP: RateLimitRule = {
   windowMs: 10 * MINUTE,
   failClosed: false,
 };
+
+/**
+ * Analyse photo d'un repas par IA — P3.
+ *
+ * ⚠️ `failClosed: true`, ET C'EST UNE RÈGLE FINANCIÈRE, PAS TECHNIQUE. Chaque
+ * appel autorisé devient un appel payant chez le fournisseur. Si le magasin
+ * partagé est injoignable en production, il vaut mieux refuser une analyse
+ * que d'ouvrir un robinet dont personne ne compte plus le débit.
+ *
+ * ⚠️ CE QUOTA NE REMPLACE PAS LE PLAFOND P1, il le précède. P1 compte 10
+ * analyses par élève et par jour de Paris, en base et sous verrou : c'est la
+ * règle métier. Celui-ci borne la CADENCE pour qu'un script ne vienne pas
+ * consommer ces dix droits en une seconde, ni marteler la route une fois le
+ * plafond atteint. Douze par quart d'heure laisse place aux reprises.
+ */
+export const ANALYSE_PHOTO_ELEVE: RateLimitRule = {
+  name: "analyse_photo_eleve",
+  limit: 12,
+  windowMs: 15 * MINUTE,
+  failClosed: true,
+};
+
+/**
+ * Vérification d'une tentative d'analyse incertaine — 12/12/2026.
+ *
+ * ⚠️ `failClosed: false`, ET CE N'EST PAS UNE INCOHÉRENCE AVEC LA RÈGLE
+ * PRÉCÉDENTE. Cette route n'émet aucun appel payant : elle ne fait que
+ * demander à la base si une tentative incertaine peut être résolue, et la
+ * base ne la résout que sur preuve. Un magasin de quotas injoignable ne doit
+ * pas bloquer cette vérification. Le quota borne seulement la cadence, et
+ * avec elle la croissance du journal des résolutions.
+ */
+export const ANALYSE_PHOTO_RESOLUTION_ELEVE: RateLimitRule = {
+  name: "analyse_photo_resolution_eleve",
+  limit: 10,
+  windowMs: 15 * MINUTE,
+  failClosed: false,
+};
+
+/**
+ * Reprise des tentatives orphelines sur « Actualiser » — 12/12/2026, réserve
+ * R-5 de l'audit indépendant final.
+ *
+ * ⚠️ `failClosed: false`, POUR LA MÊME RAISON QUE LA VÉRIFICATION : cette
+ * route n'émet aucun appel payant. Elle demande à la base de trancher les
+ * tentatives `running` de plus de cinq minutes de l'élève de la session, et
+ * la base ne libère un repas que si `appel_emis` est faux. Le quota borne la
+ * cadence d'un bouton « Actualiser » martelé.
+ */
+export const ANALYSE_PHOTO_REPRISE_ELEVE: RateLimitRule = {
+  name: "analyse_photo_reprise_eleve",
+  limit: 20,
+  windowMs: 15 * MINUTE,
+  failClosed: false,
+};
