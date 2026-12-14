@@ -231,6 +231,7 @@ export default function NutritionPlanDetailPage() {
                   debuter: consommation.debuterAnalysePhoto,
                   terminer: consommation.terminerAnalysePhoto,
                   actualiser: consommation.actualiserAnalysePhoto,
+                  accesAutorise: consommation.accesPhotoIa,
                 },
                 onCreerRepas: consommation.creerRepas,
                 onRenommerRepas: consommation.renommerRepas,

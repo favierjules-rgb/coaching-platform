@@ -35,6 +35,7 @@ import {
   reprendreAnalysesOrphelines,
   transitionsServeurDisponibles,
 } from "@/lib/supabase/analyses-photo";
+import { lireAccesPhotoIa } from "@/lib/supabase/acces-photo-ia";
 import { lireCandidats } from "@/lib/supabase/resolution-aliments-photo";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -52,6 +53,8 @@ export const dynamic = "force-dynamic";
  *   1. client Supabase disponible ;
  *   2. utilisateur AUTHENTIFIÉ ;
  *   3. profil élève DÉRIVÉ — jamais lu du corps ;
+ *   3 bis. AUTORISATION INDIVIDUELLE Photo IA (lot 2) : élève en coaching ET
+ *      accès activé par son coach ou l'administrateur ;
  *   4. corps lu SOUS BORNE RÉELLE (et non sur l'en-tête annoncé), puis
  *      strictement conforme, clé d'idempotence non vide ;
  *   5. image INSPECTÉE dans ses octets : format réel et dimensions réelles ;
@@ -113,6 +116,31 @@ export async function POST(request: Request) {
   }
   /** L'élève, dérivé de la session. C'est LUI que reçoivent les transitions serveur. */
   const eleveId: string = studentRow.id;
+
+  /* 3 bis. L'AUTORISATION INDIVIDUELLE — LOT 2 (13/12/2026).
+   *
+   * ⚠️ AVANT LE CORPS, LA CADENCE, LA REPRISE, L'OUVERTURE, LE MARQUAGE ET
+   * TOUT APPEL AU FOURNISSEUR. Un élève non autorisé — aucune ligne, accès
+   * désactivé, ou élève hors coaching — reçoit 403 sans qu'aucune écriture
+   * n'ait lieu ni qu'aucun quota ne bouge. `ouvrir_analyse_photo` porte le
+   * même contrôle en base (verdict `non_autorise`) : ce refus-ci évite de
+   * lire le corps d'un élève qui ne peut pas aboutir, celui-là ferme l'appel
+   * direct de la fonction par PostgREST.
+   *
+   * ⚠️ FERMÉ PAR DÉFAUT : une autorisation illisible rend 503, jamais un
+   * passage. Les routes `/reprise` et `/resolution` ne sont PAS soumises à
+   * ce contrôle (décision D-3) : elles ne déclenchent aucun appel au
+   * fournisseur et servent à débloquer une tentative existante. */
+  const acces = await lireAccesPhotoIa(eleveId);
+  if (acces === "indisponible") {
+    return NextResponse.json({ error: "Service indisponible." }, { status: 503 });
+  }
+  if (acces === "refuse") {
+    return NextResponse.json(
+      { error: messageVerdict("non_autorise"), code: "non_autorise" },
+      { status: 403 },
+    );
+  }
 
   /* 4. LE CORPS, SOUS BORNE RÉELLE, ET SEULEMENT MAINTENANT.
    *

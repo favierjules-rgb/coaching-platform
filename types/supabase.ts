@@ -2785,6 +2785,21 @@ export interface Database {
         };
         Returns: number;
       };
+      /*
+       * PHOTO IA — LOT 2 (13/12/2026), migration
+       * 20261214100000_photo_ia_autorisations.sql.
+       * `definir_acces_photo_ia` : administrateur ou coach principal ; rend
+       * enregistre | non_autorise | programme_seul | parametre_invalide.
+       * `photo_ia_autorisee` : réservée à `service_role`.
+       */
+      definir_acces_photo_ia: {
+        Args: { p_student_id: string; p_autorise: boolean };
+        Returns: string;
+      };
+      photo_ia_autorisee: {
+        Args: { p_student_id: string };
+        Returns: boolean;
+      };
       reserver_creneau_eleve: {
         Args: {
           p_availability_id: string;

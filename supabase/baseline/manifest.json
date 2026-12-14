@@ -141,7 +141,8 @@
     "20261211090000_analyse_photo_transitions_serveur.sql",
     "20261212090000_analyse_photo_resolution_incertaine.sql",
     "20261213090000_analyse_photo_reserves_audit_final.sql",
-    "20261214090000_analyse_photo_registre_quotas.sql"
+    "20261214090000_analyse_photo_registre_quotas.sql",
+    "20261214100000_photo_ia_autorisations.sql"
   ],
   "garanties_de_contenu": {
     "insert_de_donnees_metier": 0,

@@ -179,7 +179,15 @@ export type CodeVerdictOuverture =
    * potentiellement facturés du jour, indépendamment de ses dix analyses.
    */
   | "incertaine"
-  | "plafond_technique_atteint";
+  | "plafond_technique_atteint"
+  /**
+   * ⚠️ AJOUTÉ PAR LE LOT 2 (13/12/2026) — autorisation individuelle. L'élève
+   * n'a pas d'accès Photo IA (absence de ligne, accès désactivé par son coach,
+   * ou élève hors coaching). Rendu AVANT le verrou et avant toute insertion :
+   * aucune tentative, aucune place de quota. Migration
+   * 20261214100000_photo_ia_autorisations.sql.
+   */
+  | "non_autorise";
 
 const VERDICTS = {
   ouverte: true,
@@ -191,6 +199,7 @@ const VERDICTS = {
   cle_invalide: true,
   incertaine: true,
   plafond_technique_atteint: true,
+  non_autorise: true,
 } satisfies Record<CodeVerdictOuverture, true>;
 
 export function estCodeVerdictOuverture(valeur: string): valeur is CodeVerdictOuverture {
@@ -225,6 +234,7 @@ export function actionApresVerdict(code: CodeVerdictOuverture): ActionApresVerdi
     case "plafond_technique_atteint":
     case "repas_inconnu":
     case "cle_invalide":
+    case "non_autorise":
       return "refuser";
     /*
      * ⚠️ `resoudre`, ET SURTOUT PAS `analyser`. L'écran doit expliquer que le
@@ -267,6 +277,8 @@ export function messageVerdict(code: CodeVerdictOuverture): string {
       return "Trop de tentatives d'analyse aujourd'hui. Revenez demain.";
     case "incertaine":
       return "Une analyse de ce repas est partie sans réponse. Elle ne peut pas être relancée : ajoutez les aliments à la main.";
+    case "non_autorise":
+      return "L'analyse photo n'est pas activée pour votre compte. Ajoutez les aliments à la main ou demandez à votre coach.";
     default: {
       const jamais: never = code;
       return jamais;

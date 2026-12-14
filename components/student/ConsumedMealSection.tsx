@@ -12,6 +12,7 @@ import { NBSP, formatDecimalFr, formatIntegerFr } from "@/lib/nutrition/basis-po
 import type { EntreeJournal } from "@/lib/nutrition/analyse-photo-client";
 import {
   actualiserSelon,
+  boutonPhotoVisible,
   etatSelonSuivi,
   lancementAutorise,
   terminerSelon,
@@ -277,17 +278,24 @@ export function ConsumedMealSection({
       {/* ⚠️ SECOND BOUTON, ET NON UN REMPLACEMENT. La saisie à la main reste
           le chemin principal : la photo s'ajoute à côté, elle ne s'impose à
           personne. Disponible sur les repas PRESCRITS comme sur les repas
-          LIBRES, puisque ce composant sert les deux. */}
-      <button
-        type="button"
-        data-action="photographier-repas"
-        onClick={() => void ouvrirPhoto()}
-        disabled={enCours || ouverture}
-        className="pressable mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-control border border-dashed border-border text-xs font-bold uppercase tracking-widest text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        <Camera size={14} aria-hidden="true" />
-        {ouverture ? "Ouverture…" : "Photographier mon repas"}
-      </button>
+          LIBRES, puisque ce composant sert les deux.
+
+          ⚠️ LOT 2 (13/12/2026) — ABSENT si l'élève n'a pas accès à Photo IA
+          (`boutonPhotoVisible`). Confort d'affichage seulement : la route
+          répond 403 et `ouvrir_analyse_photo` rend `non_autorise` quoi que
+          montre l'écran. */}
+      {boutonPhotoVisible(analysePhoto) && (
+        <button
+          type="button"
+          data-action="photographier-repas"
+          onClick={() => void ouvrirPhoto()}
+          disabled={enCours || ouverture}
+          className="pressable mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-control border border-dashed border-border text-xs font-bold uppercase tracking-widest text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Camera size={14} aria-hidden="true" />
+          {ouverture ? "Ouverture…" : "Photographier mon repas"}
+        </button>
+      )}
 
       {erreur && !ajoutOuvert && !détail && (
         <p className="mt-2 rounded-control border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">

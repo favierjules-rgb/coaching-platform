@@ -21,6 +21,11 @@ export interface MagasinFactice {
   lectures: string[];
   /** Chaque appel RPC, dans l'ordre. */
   appelsRpc: { nom: string; args: Record<string, unknown> }[];
+  /**
+   * LOT 2 (13/12/2026) — l'identifiant `auth` de l'élève connecté. Absent :
+   * aucune session, et l'accès Photo IA se lit comme refusé.
+   */
+  utilisateurId?: string;
 }
 
 declare global {
@@ -68,6 +73,13 @@ class Requete implements PromiseLike<{ data: unknown; error: { message: string }
 }
 
 const client = {
+  /* LOT 2 — la session, pour la lecture de l'accès Photo IA de l'élève. */
+  auth: {
+    async getUser() {
+      const id = window.bancSupabase.utilisateurId;
+      return { data: { user: id ? { id } : null }, error: null };
+    },
+  },
   from(table: string) {
     return new Requete(table);
   },

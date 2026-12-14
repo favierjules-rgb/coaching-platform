@@ -52,6 +52,7 @@ function Banc() {
         debuter: c.debuterAnalysePhoto,
         terminer: c.terminerAnalysePhoto,
         actualiser: c.actualiserAnalysePhoto,
+        accesAutorise: c.accesPhotoIa,
       },
     }),
     createElement("button", { id: "remonter", type: "button", onClick: () => setCle((k) => k + 1) }, "remonter"),

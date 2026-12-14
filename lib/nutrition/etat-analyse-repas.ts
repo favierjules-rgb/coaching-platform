@@ -299,6 +299,17 @@ export interface SuiviAnalysePhoto {
   readonly debuter: (consumedMealId: string) => void;
   readonly terminer: (consumedMealId: string) => Promise<EtatAnalyseRepas>;
   readonly actualiser: (consumedMealId: string) => Promise<EtatAnalyseRepas>;
+  /**
+   * LOT 2 (13/12/2026) — l'élève a-t-il accès à Photo IA ? Sans accès, le
+   * bouton « Photographier mon repas » n'est pas affiché. AFFICHAGE
+   * SEULEMENT : la route (403) et la base (`non_autorise`) protègent.
+   */
+  readonly accesAutorise: boolean;
+}
+
+/** Le bouton photo n'existe que si un suivi est fourni ET que l'accès est accordé. */
+export function boutonPhotoVisible(suivi: SuiviAnalysePhoto | undefined): boolean {
+  return suivi !== undefined && suivi.accesAutorise === true;
 }
 
 /** L'état d'un repas quand aucun suivi n'est fourni : FERMÉ. */

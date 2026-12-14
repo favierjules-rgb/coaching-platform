@@ -850,6 +850,16 @@ export const MIGRATION_ANALYSE_PHOTO_RESERVES_AUDIT_FINAL =
 export const MIGRATION_ANALYSE_PHOTO_REGISTRE_QUOTAS =
   "20261214090000_analyse_photo_registre_quotas.sql";
 
+/**
+ * Photo IA, lot 2 — autorisations individuelles, 13/12/2026. Crée
+ * `photo_ia_autorisations` (absence de ligne = accès interdit), les fonctions
+ * `photo_ia_autorisee` (serveur) et `definir_acces_photo_ia` (administrateur ou
+ * coach principal), et redéfinit `ouvrir_analyse_photo` avec le verdict
+ * `non_autorise`, avant le verrou et toute insertion.
+ */
+export const MIGRATION_PHOTO_IA_AUTORISATIONS =
+  "20261214100000_photo_ia_autorisations.sql";
+
 export const MIGRATIONS_COURSES: readonly string[] = [
   MIGRATION_C2,
   MIGRATION_C3,
@@ -919,6 +929,7 @@ export const MIGRATIONS_APRES_C0_1: readonly string[] = [
   MIGRATION_ANALYSE_PHOTO_RESOLUTION_INCERTAINE,
   MIGRATION_ANALYSE_PHOTO_RESERVES_AUDIT_FINAL,
   MIGRATION_ANALYSE_PHOTO_REGISTRE_QUOTAS,
+  MIGRATION_PHOTO_IA_AUTORISATIONS,
 ];
 
 /**
@@ -1004,7 +1015,14 @@ export const MIGRATIONS_APRES_C0_1: readonly string[] = [
  * Inscrite en face dans `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE`
  * inchangée.
  */
-export const NOMBRE_DE_MIGRATIONS = 135;
+/*
+ * ⚠️ 136 DEPUIS LE 13/12/2026 (LOT 2) — RAISON ÉCRITE (instruction projet n° 7).
+ * La migration `20261214100000_photo_ia_autorisations.sql` ajoute
+ * l'autorisation individuelle Photo IA par élève (décisions D-1 à D-4 du lot 2)
+ * et le verdict `non_autorise` d'`ouvrir_analyse_photo`. Inscrite en face dans
+ * `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
+ */
+export const NOMBRE_DE_MIGRATIONS = 136;
 
 /**
  * L'empreinte des 79 migrations ANTÉRIEURES à C0.1, dans l'ordre.

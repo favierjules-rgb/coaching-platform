@@ -106,7 +106,7 @@ test("LOGIQUE-03 : running et succeeded occupent le droit, failed le rouvre", ()
   assert.equal(rouvreLeDroit("succeeded"), false);
 });
 
-test("LOGIQUE-04 : les neuf verdicts, et eux seuls", () => {
+test("LOGIQUE-04 : les dix verdicts, et eux seuls", () => {
   /*
    * ⚠️ SEPT DEPUIS P3, PAS SIX. `cle_invalide` a été ajouté par la migration
    * 20261208090000 pour corriger A-01 : une clé d'idempotence vide atteignait
@@ -116,6 +116,13 @@ test("LOGIQUE-04 : les neuf verdicts, et eux seuls", () => {
   const attendus: CodeVerdictOuverture[] = [
     "ouverte", "idempotent", "en_cours", "deja_faite", "plafond_atteint", "repas_inconnu",
     "cle_invalide", "incertaine", "plafond_technique_atteint",
+    /*
+     * ⚠️ DIX DEPUIS LE 13/12/2026 (LOT 2) — RAISON ÉCRITE. `non_autorise` est
+     * ajouté par la migration 20261214100000_photo_ia_autorisations.sql :
+     * l'élève sans accès Photo IA (ou hors coaching) est refusé avant le verrou
+     * et avant toute insertion. Aucun verdict existant n'est retiré.
+     */
+    "non_autorise",
   ];
   for (const c of attendus) assert.ok(estCodeVerdictOuverture(c));
   for (const c of ["ok", "refuse", "", "OUVERTE"]) assert.ok(!estCodeVerdictOuverture(c));
@@ -137,6 +144,8 @@ test("LOGIQUE-05 : chaque verdict mène à une action, et à un message", () => 
      */
     plafond_technique_atteint: "refuser",
     incertaine: "resoudre",
+    // ⚠️ LOT 2 (13/12/2026) : refus simple, l'écran explique ; rien à résoudre.
+    non_autorise: "refuser",
   };
   for (const [code, action] of Object.entries(attendu)) {
     assert.equal(actionApresVerdict(code as CodeVerdictOuverture), action, code);

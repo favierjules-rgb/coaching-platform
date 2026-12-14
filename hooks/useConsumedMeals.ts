@@ -8,6 +8,7 @@ import {
   etatsParRepas,
   type EtatAnalyseRepas,
 } from "@/lib/nutrition/etat-analyse-repas";
+import { lireAccesPhotoIaEleve } from "@/lib/supabase/acces-photo-ia-lecture";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import {
   ajouterAlimentCatalogue,
@@ -109,6 +110,14 @@ export interface ConsumedMealsState {
   readonly terminerAnalysePhoto: (consumedMealId: string) => Promise<EtatAnalyseRepas>;
   /** Relit la base sans toucher au verrou, rend le nouvel état du repas. */
   readonly actualiserAnalysePhoto: (consumedMealId: string) => Promise<EtatAnalyseRepas>;
+  /**
+   * PHOTO IA — LOT 2 : l'élève a-t-il accès à l'analyse photo ?
+   *
+   * ⚠️ AFFICHAGE SEULEMENT, ET FERMÉ PAR DÉFAUT. `false` tant que rien n'est
+   * lu, et sur toute lecture ratée : le bouton disparaît. La protection
+   * réelle est dans la route (403) et dans `ouvrir_analyse_photo`.
+   */
+  readonly accesPhotoIa: boolean;
   /**
    * N1.6B — copie la proposition AFFICHÉE dans « Ce que j'ai mangé ».
    *
@@ -221,6 +230,7 @@ export function useConsumedMeals(dates: readonly string[], actif: boolean): Cons
     null,
   );
   const [lancements, setLancements] = useState<ReadonlySet<string>>(() => new Set());
+  const [accesPhotoIa, setAccesPhotoIa] = useState(false);
   /*
    * ⚠️ DOUBLÉS PAR DES `ref`, LUS SEULEMENT DANS LES CALLBACKS ASYNCHRONES :
    * après `await charger()`, la fermeture de l'appelant porte encore l'état
@@ -271,7 +281,7 @@ export function useConsumedMeals(dates: readonly string[], actif: boolean): Cons
       // l'analyse » s'afficherait sur un repas déjà analysé. Il dépend des
       // identifiants de repas, donc il est chaîné à leur lecture — mais les
       // états React ne sont posés qu'une fois TOUT lu.
-      const [{ lus, etats }, marques, compositions] = await Promise.all([
+      const [{ lus, etats }, marques, compositions, acces] = await Promise.all([
         readConsumedMeals(supabase, clé.split(","), { portee: "eleve-connecte" }).then(
           async (repasLus) => {
             const ids = repasLus.map((r) => r.id);
@@ -287,8 +297,12 @@ export function useConsumedMeals(dates: readonly string[], actif: boolean): Cons
         ),
         lireRepasStructuresEnregistres(supabase, clé.split(",")),
         lireCompositionsValidees(supabase, clé.split(",")),
+        // ⚠️ LOT 2 — une lecture ratée de l'accès ne fait pas échouer le
+        // journal : elle masque seulement le bouton photo.
+        lireAccesPhotoIaEleve(supabase).catch(() => false),
       ]);
       if (requête.current !== numéro) return;
+      setAccesPhotoIa(acces);
       setMeals(lus);
       setEnregistres(marques);
       setValidees(compositions);
@@ -361,6 +375,7 @@ export function useConsumedMeals(dates: readonly string[], actif: boolean): Cons
     effacerErreur: () => setError(null),
 
     etatAnalysePhoto: (id) => etatPour(etatsAnalyse, lancements, id),
+    accesPhotoIa,
     debuterAnalysePhoto: (id) => {
       const suivants = new Set(lancementsRef.current);
       suivants.add(id);

@@ -299,7 +299,7 @@ test("B04-15 : table de vérité complète de `lancementAutorise` × `etapeIniti
 
 test("B04-16 : sans suivi fourni, l'état est `inconnu` — y compris après relecture", async () => {
   assert.deepEqual(etatSelonSuivi(undefined, REPAS), ETAT_INCONNU);
-  assert.deepEqual(etatSelonSuivi({ etat: () => ({ statut: "aucune" }), debuter() {}, terminer: async () => ETAT_INCONNU, actualiser: async () => ETAT_INCONNU }, null), ETAT_INCONNU);
+  assert.deepEqual(etatSelonSuivi({ etat: () => ({ statut: "aucune" }), debuter() {}, terminer: async () => ETAT_INCONNU, actualiser: async () => ETAT_INCONNU, accesAutorise: true }, null), ETAT_INCONNU);
   assert.deepEqual(await terminerSelon(undefined, REPAS), ETAT_INCONNU);
   assert.deepEqual(await actualiserSelon(undefined, REPAS), ETAT_INCONNU);
 });

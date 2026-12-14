@@ -125,9 +125,25 @@ function analyse(id: string, status: string, extra: Record<string, unknown> = {}
   };
 }
 
-function magasin(analyses: unknown[], options: { entrees?: unknown[]; echec?: string[] } = {}) {
+/** LOT 2 — l'identifiant `auth` de l'élève du banc (distinct de son `students.id`). */
+const UTILISATEUR = "88888888-8888-4888-8888-888888888888";
+
+function magasin(
+  analyses: unknown[],
+  options: {
+    entrees?: unknown[];
+    echec?: string[];
+    /** LOT 2 — `undefined` : aucune ligne d'autorisation. Par défaut : accès accordé. */
+    acces?: boolean | undefined;
+    accessType?: "coaching" | "programme_seul";
+  } = {},
+) {
+  const acces = "acces" in options ? options.acces : true;
   return {
+    utilisateurId: UTILISATEUR,
     tables: {
+      students: [{ id: ELEVE, user_id: UTILISATEUR, access_type: options.accessType ?? "coaching" }],
+      photo_ia_autorisations: acces === undefined ? [] : [{ student_id: ELEVE, autorise: acces }],
       consumed_meals: [
         {
           id: REPAS,
@@ -622,6 +638,26 @@ try {
     verifier(`B04N-27 ${nom} : la tentative est intacte`, "running",
       await lire(page, () => window.bancSupabase.tables.meal_photo_analyses[0].status));
     verifier(`B04N-27 ${nom} : aucune erreur de page`, [], erreurs);
+    await page.close();
+  }
+
+  /* ── LOT 2 : L'ACCÈS PHOTO IA COMMANDE LE BOUTON ─────────────────────── */
+  console.log("── ACCÈS PHOTO IA (LOT 2)");
+  const casAcces: [string, Parameters<typeof magasin>[1], boolean][] = [
+    ["accès accordé", { acces: true }, true],
+    ["accès désactivé par le coach", { acces: false }, false],
+    ["aucune ligne d'autorisation (défaut)", { acces: undefined }, false],
+    ["élève programme_seul, ligne vraie", { acces: true, accessType: "programme_seul" }, false],
+    ["lecture de l'autorisation impossible", { echec: ["photo_ia_autorisations"] }, false],
+    ["lecture de l'élève impossible", { echec: ["students"] }, false],
+  ];
+  for (const [nom, opts, attendu] of casAcces) {
+    const { page, erreurs } = await ouvrir(magasin([], opts));
+    verifier(`B04N-A ${nom} → bouton « Photographier mon repas » ${attendu ? "présent" : "ABSENT"}`,
+      attendu, await visible(page, '[data-action="photographier-repas"]'));
+    verifier(`B04N-A ${nom} → « Ajouter un aliment » toujours présent`, true, await visible(page, "text=Ajouter un aliment"));
+    verifier(`B04N-A ${nom} → aucune RPC appelée`, 0, (await lire(page, () => window.bancSupabase.appelsRpc.length)));
+    verifier(`B04N-A ${nom} → aucune erreur de page`, [], erreurs);
     await page.close();
   }
 

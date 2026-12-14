@@ -241,6 +241,15 @@ export function lireReponseAnalyse(statut: number, brut: unknown): ReponseAnalys
   if (statut === 409 && estCodeVerdictOuverture(code)) {
     return { etat: "refusee", code, message: texte(corps.error) || MESSAGE_GENERIQUE };
   }
+  /*
+   * ⚠️ LOT 2 (13/12/2026) — la route refuse l'élève non autorisé en 403, AVANT
+   * toute ouverture. C'est un refus définitif, pas une indisponibilité : le
+   * lire comme `indisponible` inviterait à réessayer une demande qui ne peut
+   * pas aboutir.
+   */
+  if (statut === 403 && code === "non_autorise") {
+    return { etat: "refusee", code, message: texte(corps.error) || MESSAGE_GENERIQUE };
+  }
   if (estCodeEchecAnalyse(code)) {
     return { etat: "echouee", code, message: messageEchecAnalyse(code) };
   }
