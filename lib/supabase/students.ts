@@ -41,6 +41,7 @@ import {
   lireAttributionsOffre,
   type AttributionOffre,
 } from "@/lib/supabase/attribution-offre";
+import { creerRegistreLectures, partagerLectureEnCours } from "@/lib/supabase/partage-lectures";
 import type { Database } from "@/types/supabase";
 
 /**
@@ -781,16 +782,39 @@ export async function getStudentCoachNotes(
   return (data ?? []).map((row) => toMockCoachNote(mapCoachNoteRow(row)));
 }
 
+/** Lectures de fiche complète en cours, par client puis par élève (voir partage-lectures.ts). */
+const fichesEnCours = creerRegistreLectures<TypedSupabaseClient, AdminStudent | null>();
+
 /**
  * Fiche élève complète (toutes les sous-ressources en parallèle), utilisée
  * par hooks/useSupabaseStudentDetail.ts pour /admin/eleves/[studentId].
  * `null` si l'élève n'existe pas côté Supabase — l'appelant retombe alors
  * sur la logique mock existante (isLinked / useAdminData).
+ *
+ * ⚠️ PARTAGE DES LECTURES EN COURS (PERF LOT 1, M2). Dans le navigateur, un
+ * appel qui arrive pendant une lecture de la MÊME fiche par le MÊME client la
+ * rejoint, et reçoit une copie (`structuredClone`) : jamais l'instance d'un
+ * autre appelant. Rien n'est gardé après la réponse. `frais: true` — à passer
+ * après une écriture ou un événement Realtime — ne rejoint jamais une lecture
+ * lancée avant. Côté serveur : aucun partage, comportement inchangé.
  */
 export async function getFullAdminStudent(
   supabase: TypedSupabaseClient,
   studentId: string,
+  options?: { readonly frais?: boolean },
 ): Promise<AdminStudent | null> {
+  const { promesse, rejointe } = partagerLectureEnCours(
+    fichesEnCours,
+    supabase,
+    studentId,
+    () => lireFicheComplete(supabase, studentId),
+    { frais: options?.frais === true },
+  );
+  const fiche = await promesse;
+  return rejointe && fiche ? structuredClone(fiche) : fiche;
+}
+
+async function lireFicheComplete(supabase: TypedSupabaseClient, studentId: string): Promise<AdminStudent | null> {
   const student = await getStudentById(supabase, studentId);
   if (!student) {
     return null;
