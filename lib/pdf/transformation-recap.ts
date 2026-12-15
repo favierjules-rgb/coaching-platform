@@ -1,4 +1,13 @@
-import { jsPDF } from "jspdf";
+/*
+ * ⚠️ TYPE SEULEMENT, LA BIBLIOTHÈQUE EST CHARGÉE À L'EXPORT (PERF LOT 1, M5).
+ * Mesuré le 15/12/2026 sur le build de production de fbe0001 : l'import
+ * statique plaçait le fichier JavaScript qui contient `jspdf` (461 Ko,
+ * 144 Ko gzip) dans le chargement initial de /progression et de
+ * /admin/eleves/[studentId]/progression, même pour qui n'exporte jamais. `html2canvas`, `canvg` et `dompurify` étaient
+ * déjà chargés à la demande par jspdf lui-même. Un échec du chargement remonte
+ * par la même promesse rejetée que toute autre erreur de génération.
+ */
+import type { jsPDF } from "jspdf";
 
 /**
  * Génération du PDF "Récapitulatif transformation" (chantier
@@ -108,6 +117,7 @@ function drawEmptyPhotoBox(doc: jsPDF, boxX: number, boxY: number, boxW: number,
 }
 
 export async function generateTransformationRecapPdf(input: TransformationRecapInput): Promise<Blob> {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 18;

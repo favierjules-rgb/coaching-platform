@@ -63,7 +63,10 @@ export function useSupabaseTrainingProgram() {
       return;
     }
     const [studentProfile, assignedPrograms, validees] = await Promise.all([
-      getCurrentStudentProfile(supabase),
+      // ⚠️ `frais` (perf lot 1) : `load` est rejoué par Realtime et exposé
+      // comme `refetch` ; il ne doit jamais rejoindre une lecture de fiche
+      // lancée avant le changement qui le déclenche.
+      getCurrentStudentProfile(supabase, { frais: true }),
       getAssignedProgramsForStudent(supabase, id),
       seancesTermineesDeLEleve(supabase, id),
     ]);

@@ -85,7 +85,9 @@ export function useSupabaseStudentDetail(studentId: string | undefined) {
       return;
     }
     const [found, feedbackList, foundProfile, events] = await Promise.all([
-      getFullAdminStudent(supabase, studentId),
+      // ⚠️ `frais` (perf lot 1) : `refetch` suit une écriture ; il ne doit
+      // jamais rejoindre une lecture de fiche lancée avant elle.
+      getFullAdminStudent(supabase, studentId, { frais: true }),
       getWorkoutFeedbackForStudent(supabase, studentId),
       getStudentProfile(supabase, studentId),
       getActivityEventsForStudent(supabase, studentId),

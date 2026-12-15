@@ -120,7 +120,15 @@ export function useSupabaseStudentProfile() {
     [],
   );
 
-  const refetch = useCallback(async () => {
+  /*
+   * ⚠️ `frais` (PERF LOT 1, M2). La fiche complète est partagée entre les
+   * lectures EN COURS du même élève (voir `getFullAdminStudent`). Une relecture
+   * qui suit une écriture ne doit pas rejoindre une lecture lancée avant
+   * elle : `refetch` — appelé après chaque écriture et par le geste de
+   * rafraîchissement — passe donc `frais: true`. Seuls le montage et le retour
+   * au premier plan (`lectureDeMontage`) peuvent rejoindre une lecture en cours.
+   */
+  const charger = useCallback(async (frais: boolean) => {
     const supabase = createSupabaseBrowserClient();
     if (!supabase) {
       setNatureErreur("inconnue");
@@ -128,7 +136,9 @@ export function useSupabaseStudentProfile() {
       applyFetchResult(null, null);
       return;
     }
-    const lecture = await lireProfilEleveCourant(supabase);
+    const lecture = frais
+      ? await lireProfilEleveCourant(supabase, { frais: true })
+      : await lireProfilEleveCourant(supabase);
     if (lecture.etat === "indisponible") {
       /*
        * ⚠️ ON NE VIDE RIEN. Une lecture ratée n'est pas une fiche absente :
@@ -154,9 +164,12 @@ export function useSupabaseStudentProfile() {
     applyFetchResult(student, profile);
   }, [applyFetchResult]);
 
+  const refetch = useCallback(() => charger(true), [charger]);
+  const lectureDeMontage = useCallback(() => charger(false), [charger]);
+
   // Chargement initial isolé de `refetch` (appelé plus bas par les
-  // handlers d'écriture) : l'appel de mise à jour d'état reste imbriqué
-  // dans une fonction locale à l'effet plutôt qu'un appel direct d'un
+  // handlers d'écriture), via `lectureDeMontage` : l'appel de mise à jour
+  // d'état reste imbriqué dans une fonction locale à l'effet plutôt qu'un appel direct d'un
   // callback de hook, conformément à la règle react-hooks/set-state-in-effect.
   /*
    * ⚠️ MONTAGE **ET** RETOUR AU PREMIER PLAN. Le défaut était là : un
@@ -166,7 +179,7 @@ export function useSupabaseStudentProfile() {
    * `visibilitychange`, `pageshow` et `online`, avec verrou et seuil, et ne
    * tente rien hors ligne.
    */
-  const { rejouer } = useRetourAuPremierPlan(refetch);
+  const { rejouer } = useRetourAuPremierPlan(lectureDeMontage);
 
   useEffect(() => {
     async function load() {
