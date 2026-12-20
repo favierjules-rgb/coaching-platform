@@ -142,7 +142,12 @@
     "20261212090000_analyse_photo_resolution_incertaine.sql",
     "20261213090000_analyse_photo_reserves_audit_final.sql",
     "20261214090000_analyse_photo_registre_quotas.sql",
-    "20261214100000_photo_ia_autorisations.sql"
+    "20261214100000_photo_ia_autorisations.sql",
+    "20261215120000_perf_lot2_vague1_index_et_rls.sql",
+    "20261219090000_perf_lot2_h_court_circuit_admin.sql",
+    "20261219100000_perf_lot2_e_ensembles_eleve.sql",
+    "20261219110000_perf_lot2_b_affectations_documents.sql",
+    "20261220090000_perf_lot2_p67_predicats_aplatis_chemin_admin.sql"
   ],
   "garanties_de_contenu": {
     "insert_de_donnees_metier": 0,
