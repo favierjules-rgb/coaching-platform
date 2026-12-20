@@ -9,7 +9,7 @@ import { espaceGuidePour } from "@/lib/guide-categories";
 import { useStaffContext } from "@/hooks/useStaffContext";
 import { useSupabaseAccessType } from "@/hooks/useSupabaseAccessType";
 import { droitsNavigationDepuisContexte } from "@/lib/admin-shell-nav";
-import { etapesEleveVisibles, etapesStaffVisibles, guideDejaVu } from "@/lib/guide-decouverte";
+import { etapesEleveVisibles, etapesStaffVisibles, guideDejaVu, type EtapeGuide } from "@/lib/guide-decouverte";
 
 /**
  * POINT D'ENTRÉE PERMANENT DE LA VISITE GUIDÉE.
@@ -43,6 +43,53 @@ export function LanceurGuide({
   /** Pied de sidebar : icône seule, libellé en infobulle. */
   readonly compact?: boolean;
 }) {
+  /*
+   * ⚠️ UN COMPOSANT PAR ESPACE, POUR NE MONTER QUE LA LECTURE UTILE (PERF
+   * LOT 1, M3). Mesuré le 15/12/2026 sur fbe0001 : ce lanceur appelait
+   * `useStaffContext()` ET `useSupabaseAccessType()` quel que soit l'espace.
+   * Côté élève, cela coûtait 5 requêtes inutiles par chargement (`profiles`
+   * et 4 RPC staff) ; côté coach, un `getUser` et une lecture `students`
+   * pour un type d'accès jamais employé. Chaque espace ne monte désormais
+   * que le hook dont ses étapes dépendent ; le rendu est le même.
+   */
+  switch (espace) {
+    case "staff":
+      return <LanceurGuideStaff compact={compact} />;
+    case "eleve":
+      return <LanceurGuideEleve compact={compact} />;
+    default: {
+      const jamais: never = espace;
+      return jamais;
+    }
+  }
+}
+
+function LanceurGuideStaff({ compact }: { readonly compact: boolean }) {
+  const staff = useStaffContext();
+  return (
+    <LanceurGuideCommun
+      espace="staff"
+      compact={compact}
+      etapes={etapesStaffVisibles(droitsNavigationDepuisContexte(staff))}
+    />
+  );
+}
+
+function LanceurGuideEleve({ compact }: { readonly compact: boolean }) {
+  const accessType = useSupabaseAccessType();
+  return <LanceurGuideCommun espace="eleve" compact={compact} etapes={etapesEleveVisibles(accessType)} />;
+}
+
+function LanceurGuideCommun({
+  espace,
+  compact,
+  etapes,
+}: {
+  readonly espace: "staff" | "eleve";
+  readonly compact: boolean;
+  /** Recalculées à chaque rendu de l'enveloppe : voir l'en-tête. */
+  readonly etapes: readonly EtapeGuide[];
+}) {
   const [ouvert, setOuvert] = useState(false);
   const [espaceOuvert, setEspaceOuvert] = useState(false);
   const [visiteFaite, setVisiteFaite] = useState(false);
@@ -51,9 +98,6 @@ export function LanceurGuide({
      changer de page doit changer ce que ce bouton propose. */
   const pathname = usePathname();
   const espaceCourant = espaceGuidePour(pathname);
-
-  const staff = useStaffContext();
-  const accessType = useSupabaseAccessType();
 
   /*
    * ⚠️ `useSyncExternalStore` PLUTÔT QU'UN `useEffect` QUI POSE L'ÉTAT.
@@ -74,11 +118,6 @@ export function LanceurGuide({
   const dejaVuStocke = useSyncExternalStore(abonner, lireStockage, () => "1") === "1";
   // Terminer la visite dans cet onglet retire la pastille sans relire le stockage.
   const dejaVu = dejaVuStocke || visiteFaite;
-
-  const etapes =
-    espace === "staff"
-      ? etapesStaffVisibles(droitsNavigationDepuisContexte(staff))
-      : etapesEleveVisibles(accessType);
 
   // Un parcours vide n'a rien à montrer : on n'affiche pas un bouton inerte.
   if (etapes.length === 0) return null;
