@@ -860,6 +860,51 @@ export const MIGRATION_ANALYSE_PHOTO_REGISTRE_QUOTAS =
 export const MIGRATION_PHOTO_IA_AUTORISATIONS =
   "20261214100000_photo_ia_autorisations.sql";
 
+/**
+ * Performances, lot 2, vague 1 — 15/12/2026. Six index (D), suppression de cinq
+ * politiques strictement identiques (G), garde staff calculée une fois (F), et
+ * `(select f())` autour des fonctions sans argument dans 136 politiques hors
+ * calendrier et notifications (C). Aucune fonction créée ni remplacée. A2 de
+ * l'audit n'y figure pas (écart mesuré sur la sauvegarde groupée).
+ */
+export const MIGRATION_PERF_LOT2_VAGUE1 =
+  "20261215120000_perf_lot2_vague1_index_et_rls.sql";
+
+/**
+ * Performances, lot 2, vague 2 — 19/12/2026. Optimisation H de l'audit :
+ * `coalesce(is_admin(), false) or` en tête de `programme_lisible` et
+ * `programme_ecrivable`, le reste du corps recopié à l'identique. Aucune
+ * politique modifiée ; preuve d'équivalence exécutée dans la migration.
+ */
+export const MIGRATION_PERF_LOT2_H =
+  "20261219090000_perf_lot2_h_court_circuit_admin.sql";
+
+/**
+ * Performances, lot 2 — 19/12/2026. Optimisation E de l'audit : les cinq
+ * politiques « élève affecté » s'appuient sur des ensembles calculés une fois
+ * (`rls_interne.programme_ids_eleve()`, `seance_ids_eleve()`, `bloc_ids_eleve()`,
+ * `exercice_ids_eleve()`), dans un schéma non exposé par PostgREST.
+ */
+export const MIGRATION_PERF_LOT2_E =
+  "20261219100000_perf_lot2_e_ensembles_eleve.sql";
+
+/**
+ * Performances, lot 2 — 19/12/2026. Optimisation B de l'audit : lecture des
+ * affectations de documents par `rls_interne.documents_atteignables(catégorie)`,
+ * qui contrôle elle-même la permission de catégorie.
+ */
+export const MIGRATION_PERF_LOT2_B =
+  "20261219110000_perf_lot2_b_affectations_documents.sql";
+
+/**
+ * Performances, lot 2 — 20/12/2026. P67 (investigation A2 bis) : les neuf
+ * prédicats d'entraînement sont aplatis (plus d'appel imbriqué) et les vingt
+ * politiques staff ont un chemin administrateur séparé, appuyé sur
+ * `rls_interne.{programme,seance,bloc,exercice}_existe(id)`.
+ */
+export const MIGRATION_PERF_LOT2_P67 =
+  "20261220090000_perf_lot2_p67_predicats_aplatis_chemin_admin.sql";
+
 export const MIGRATIONS_COURSES: readonly string[] = [
   MIGRATION_C2,
   MIGRATION_C3,
@@ -930,6 +975,11 @@ export const MIGRATIONS_APRES_C0_1: readonly string[] = [
   MIGRATION_ANALYSE_PHOTO_RESERVES_AUDIT_FINAL,
   MIGRATION_ANALYSE_PHOTO_REGISTRE_QUOTAS,
   MIGRATION_PHOTO_IA_AUTORISATIONS,
+  MIGRATION_PERF_LOT2_VAGUE1,
+  MIGRATION_PERF_LOT2_H,
+  MIGRATION_PERF_LOT2_E,
+  MIGRATION_PERF_LOT2_B,
+  MIGRATION_PERF_LOT2_P67,
 ];
 
 /**
@@ -1022,7 +1072,41 @@ export const MIGRATIONS_APRES_C0_1: readonly string[] = [
  * et le verdict `non_autorise` d'`ouvrir_analyse_photo`. Inscrite en face dans
  * `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
  */
-export const NOMBRE_DE_MIGRATIONS = 136;
+/*
+ * ⚠️ 137 DEPUIS LE 15/12/2026 (PERF LOT 2, VAGUE 1) — RAISON ÉCRITE
+ * (instruction projet n° 7). La migration
+ * `20261215120000_perf_lot2_vague1_index_et_rls.sql` applique les
+ * optimisations D, G, F et C de l'audit SQL/RLS du lot 2, sans changer
+ * aucun droit. Inscrite en face dans `MIGRATIONS_APRES_C0_1` ;
+ * `EMPREINTE_HISTORIQUE` inchangée.
+ */
+/*
+ * ⚠️ 138 DEPUIS LE 19/12/2026 (PERF LOT 2, VAGUE 2 — H) — RAISON ÉCRITE
+ * (instruction projet n° 7). La migration
+ * `20261219090000_perf_lot2_h_court_circuit_admin.sql` place le contrôle
+ * administrateur en tête de `programme_lisible` et `programme_ecrivable`,
+ * sans changer aucun droit. Inscrite en face dans `MIGRATIONS_APRES_C0_1` ;
+ * `EMPREINTE_HISTORIQUE` inchangée.
+ */
+/*
+ * ⚠️ 140 DEPUIS LE 19/12/2026 (PERF LOT 2, E ET B) — RAISON ÉCRITE
+ * (instruction projet n° 7). Les migrations
+ * `20261219100000_perf_lot2_e_ensembles_eleve.sql` et
+ * `20261219110000_perf_lot2_b_affectations_documents.sql` appliquent les
+ * optimisations E et B de l'audit SQL/RLS, sans changer aucun droit. Inscrites
+ * en face dans `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
+ */
+/*
+ * ⚠️ 141 DEPUIS LE 20/12/2026 (PERF LOT 2, P67) — RAISON ÉCRITE
+ * (instruction projet n° 7). La migration
+ * `20261220090000_perf_lot2_p67_predicats_aplatis_chemin_admin.sql` aplatit les neuf
+ * prédicats d'entraînement et sépare le chemin administrateur des vingt
+ * politiques staff (P6 + P7 de l'investigation A2 bis), sans changer aucun
+ * droit : la migration prouve elle-même l'équivalence avant de modifier les
+ * politiques. Inscrite en face dans `MIGRATIONS_APRES_C0_1` ;
+ * `EMPREINTE_HISTORIQUE` inchangée.
+ */
+export const NOMBRE_DE_MIGRATIONS = 141;
 
 /**
  * L'empreinte des 79 migrations ANTÉRIEURES à C0.1, dans l'ordre.
