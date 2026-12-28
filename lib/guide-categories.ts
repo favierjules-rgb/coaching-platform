@@ -1213,6 +1213,11 @@ export function marquerEspaceVu(stockage: Pick<Storage, "setItem"> | null | unde
 
    ⚠️ ET SURTOUT PAS LA CLÉ DE LA VISITE DES MENUS. Elle a encore un autre
    rôle : la pastille du lanceur.
+
+   ⚠️ DEPUIS LE 28/12/2026, CES CLÉS NE DÉCIDENT PLUS DE L'INVITATION. Elle
+   est mémorisée par compte (`lib/guide-invitations.ts`) ; les clés
+   `guide-invitation-<id>` de l'appareil ne sont plus que lues, une fois, pour
+   être reprises au premier compte connecté, puis retirées.
    ══════════════════════════════════════════════════════════════════════════ */
 
 export const PREFIXE_CLE_INVITATION = "guide-invitation-";
