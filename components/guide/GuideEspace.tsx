@@ -2,16 +2,12 @@
 
 import { Compass } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { GuideDecouverte } from "@/components/guide/GuideDecouverte";
-import {
-  espaceDejaVu,
-  espaceGuidePour,
-  invitationDejaProposee,
-  marquerEspaceVu,
-  marquerInvitationProposee,
-} from "@/lib/guide-categories";
+import { useInvitationsGuide } from "@/hooks/useInvitationsGuide";
+import { espaceGuidePour, marquerEspaceVu } from "@/lib/guide-categories";
+import { invitationProposeeAuCompte } from "@/lib/guide-invitations";
 
 /**
  * ════════════════════════════════════════════════════════════════════════════
@@ -27,10 +23,17 @@ import {
  * sombre, carte `rounded-card`, bordure `border-border` — et reste refusable
  * d'un bouton.
  *
- * ⚠️ UNE MÉMOIRE PAR ESPACE, ET DISTINCTE DE « VISITE FAITE ». `guide-invitation-<id>`
- * dit qu'on a déjà PROPOSÉ ; `guide-espace-<id>` dit qu'on a FAIT. Partager la
- * clé ferait qu'un simple « Plus tard » marquerait la visite comme accomplie,
- * et que terminer une visite empêcherait les invitations des autres espaces.
+ * ⚠️ UNE MÉMOIRE PAR ESPACE ET PAR COMPTE, DISTINCTE DE « VISITE FAITE ».
+ * « Déjà proposée » vit dans les métadonnées du compte (`useInvitationsGuide`,
+ * `lib/guide-invitations.ts`), une entrée par espace : un « Plus tard » ne
+ * reporte que la visite de cet espace, pour ce compte, sur tous ses appareils.
+ * `guide-espace-<id>` (visite faite, `localStorage`) reste écrite à la fin de
+ * la visite, mais ne décide plus de l'invitation : elle est commune à tous les
+ * comptes de l'appareil.
+ *
+ * ⚠️ RIEN TANT QUE LE COMPTE N'EST PAS LU. Pendant le chargement de la
+ * mémoire, l'invitation ne peut pas s'ouvrir : on ne propose jamais ce qui a
+ * peut-être déjà été écarté.
  *
  * ⚠️ ON ATTEND QUE LA PAGE SOIT VRAIMENT LÀ. Proposer de découvrir un écran
  * encore en chargement montrerait une visite dont aucune cible n'existe. La
@@ -47,30 +50,17 @@ export function GuideEspace() {
   const [ouvert, setOuvert] = useState(false);
   const [invite, setInvite] = useState(false);
   const dejaPropose = useRef<string | null>(null);
+  const { etat, marquerInvitationProposee } = useInvitationsGuide();
 
   const espace = espaceGuidePour(pathname);
 
   /*
-   * `localStorage` est une source extérieure à React : `useSyncExternalStore`
-   * est l'outil prévu. Le lire pendant le rendu divergerait à l'hydratation,
-   * et le lire dans un effet pour poser un état est ce que la règle
-   * `set-state-in-effect` interdit. L'instantané serveur dit « déjà vu » pour
-   * qu'aucune invitation ne clignote avant l'hydratation.
+   * « Déjà vu » tant que la mémoire du compte n'est pas prête : au rendu
+   * serveur, pendant le chargement, et sans compte lisible. Aucune invitation
+   * ne peut donc clignoter avant que l'on sache.
    */
-  const lire = useCallback(
-    () =>
-      espace &&
-      !espaceDejaVu(window.localStorage, espace.id) &&
-      !invitationDejaProposee(window.localStorage, espace.id)
-        ? "0"
-        : "1",
-    [espace],
-  );
-  const abonner = useCallback((auChangement: () => void) => {
-    window.addEventListener("storage", auChangement);
-    return () => window.removeEventListener("storage", auChangement);
-  }, []);
-  const dejaVu = useSyncExternalStore(abonner, lire, () => "1") === "1";
+  const dejaVu =
+    !espace || etat.statut !== "pret" || invitationProposeeAuCompte(etat.invitations, espace.id);
 
   /*
    * L'OUVERTURE DIFFÉRÉE, CONDITIONNÉE À L'ÉTAT RÉEL DE LA PAGE.
@@ -96,7 +86,7 @@ export function GuideEspace() {
       const autreFenetre = document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
       if (pageChargee && !autreFenetre) {
         dejaPropose.current = espaceId;
-        marquerInvitationProposee(typeof window === "undefined" ? null : window.localStorage, espaceId);
+        marquerInvitationProposee(espaceId);
         setInvite(true);
         return;
       }
@@ -107,7 +97,7 @@ export function GuideEspace() {
       actif = false;
       cancelAnimationFrame(image);
     };
-  }, [espaceId, ancres, dejaVu, ouvert]);
+  }, [espaceId, ancres, dejaVu, ouvert, marquerInvitationProposee]);
 
   if (!espace) return null;
 
@@ -154,7 +144,12 @@ export function GuideEspace() {
         <div className="mt-1 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button
             type="button"
-            onClick={() => setInvite(false)}
+            onClick={() => {
+              /* Déjà marquée à l'affichage. Relancée ici seulement si cette
+                 première écriture n'a pas abouti (réseau) : sinon, sans effet. */
+              marquerInvitationProposee(espace.id);
+              setInvite(false);
+            }}
             className="pressable inline-flex min-h-[44px] items-center justify-center rounded-control border border-border px-5 text-sm font-semibold text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             Plus tard
