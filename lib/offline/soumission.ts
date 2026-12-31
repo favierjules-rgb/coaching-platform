@@ -3,7 +3,7 @@ import type { AdminStudentFeedback, WorkoutFeedbackPayload } from "@/types";
 import type { DepotOffline } from "@/lib/offline/depot";
 
 /**
- * LE CLIC SUR « ENREGISTRER MON RETOUR ».
+ * LE CLIC SUR « SÉANCE TERMINÉE » (anciennement « ENREGISTRER MON RETOUR »).
  *
  * ════════════════════════════════════════════════════════════════════════
  * CE QUI EST DIT À L'ÉLÈVE DOIT ÊTRE VRAI

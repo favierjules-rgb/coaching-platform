@@ -1160,7 +1160,9 @@ await test("M4. toutes les fonctions de séance sont couvertes par une étape", 
     "chrono-cadran",
     "chrono-marche",
     "chrono-duree",
-    "seance-terminee",
+    // ⚠️ « seance-terminee » RETIRÉE LE 31/12/2026 : la case « Séance terminée »
+    // n'existe plus, le bouton d'envoi (« seance-enregistrer ») termine la
+    // séance. Son absence est vérifiée plus bas.
     "seance-rpe",
     "seance-duree",
     "seance-commentaire",
@@ -1172,6 +1174,9 @@ await test("M4. toutes les fonctions de séance sont couvertes par une étape", 
   const posees = ancresPosees();
   const sansAncre = attendues.filter((c) => !posees.has(c));
   assert.deepEqual(sansAncre, [], "étapes dont l'ancre n'est pas posée dans le code");
+  // La case retirée ne doit laisser ni étape, ni ancre orpheline.
+  assert.ok(!cibles.has("seance-terminee"), "aucune étape ne présente encore la case « Séance terminée »");
+  assert.ok(!posees.has("seance-terminee"), "aucune ancre « seance-terminee » ne subsiste dans le code");
 });
 
 /* ═══════ N. L'INVITATION DE PREMIÈRE ARRIVÉE ═══════ */

@@ -198,12 +198,18 @@ async function saisirEtValider(page: Page, duree: string, commentaire: string) {
   await page.waitForSelector(ATTENTE, { timeout: 5000 });
 }
 
-const BOUTON = "button:has-text('Enregistrer mon retour')";
+/*
+ * ⚠️ LIBELLÉ CHANGÉ LE 31/12/2026 : le bouton d'envoi s'appelle désormais
+ * « Séance terminée » (la case du même nom a été retirée). Le sélecteur suit
+ * le libellé réel ; ce qu'il vise est inchangé : le bouton d'envoi du
+ * formulaire.
+ */
+const BOUTON = "button:has-text('Séance terminée')";
 const ATTENTE = "text=Synchronisation en attente";
 /*
- * « Séance terminée » ne peut PAS servir de marqueur : c'est aussi le
- * libellé de la case à cocher du formulaire. On vise une phrase que seul le
- * récapitulatif porte.
+ * « Séance terminée » ne peut PAS servir de marqueur de la carte de fin :
+ * c'est aussi le libellé du bouton d'envoi du formulaire. On vise une phrase
+ * que seul le récapitulatif porte.
  */
 const CARTE_FIN = "text=Ton coach recevra ton retour";
 
@@ -428,6 +434,29 @@ try {
 
     // DRAFT5 — « 65 » côté formulaire, 65 côté serveur, dans le même geste.
     assert.notEqual(typeof draft.durationMinutes, typeof outbox.durationMinutes);
+    await page.close();
+  });
+
+  await test("TERM1. hors ligne, depuis un ANCIEN brouillon à `completed: false` : la séance part terminée", async () => {
+    /*
+     * Les brouillons enregistrés avant le 31/12/2026 portent la valeur de
+     * l'ancienne case. Elle ne doit plus jamais redescendre dans l'envoi :
+     * cliquer sur « Séance terminée », c'est terminer la séance.
+     */
+    const { page, nomBase } = await atelier();
+    await monter(page, {
+      nomBase,
+      brouillon: {
+        exerciseFeedback: {}, substitutions: {}, videosExercice: {}, blockDrafts: {},
+        completed: false, globalRpe: "", globalComment: "", pain: "", painLevel: "aucune",
+        painDetail: "", durationMinutes: "",
+      },
+    });
+    await saisirEtValider(page, "50", "ancien brouillon");
+    const etat = await lireDepot(page, nomBase);
+    assert.equal(etat.operation?.payload.completed, true, "l'opération en attente déclare la séance terminée");
+    assert.equal((etat.brouillon?.payload as Record<string, unknown>).completed, true, "le brouillon aussi");
+    assert.equal(etat.operation?.payload.globalRpe, null, "sans RPE global : rien d'inventé");
     await page.close();
   });
 

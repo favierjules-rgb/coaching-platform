@@ -397,7 +397,7 @@ export class DepotOffline {
   }
 
   /**
-   * « ENREGISTRER MON RETOUR », HORS LIGNE — brouillon et file d'attente
+   * « SÉANCE TERMINÉE », HORS LIGNE — brouillon et file d'attente
    * écrits ENSEMBLE ou pas du tout.
    *
    * Les deux portent exactement le même payload et la même révision. C'est

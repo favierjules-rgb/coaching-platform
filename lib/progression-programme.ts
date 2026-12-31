@@ -31,11 +31,12 @@
  * ════════════════════════════════════════════════════════════════════════
  * CE QUI COMPTE, ET CE QUI NE COMPTE PAS
  * ════════════════════════════════════════════════════════════════════════
- * Une séance est TERMINÉE quand l'élève a coché « Séance terminée », c'est-à-
- * dire quand `workout_feedback.completed` vaut `true` (le trigger en dérive
- * `session_status = 'done'`). Donc :
+ * Une séance est TERMINÉE quand `workout_feedback.completed` vaut `true` (le
+ * trigger en dérive `session_status = 'done'`). Depuis le 31/12/2026, c'est le
+ * cas de tout retour envoyé par le bouton « Séance terminée » (la case du même
+ * nom a été retirée). Donc :
  *   • séance prévue et non faite → aucune ligne, ne compte pas ;
- *   • retour envoyé SANS la case → `completed = false`, ne compte pas ;
+ *   • ancien retour envoyé SANS la case → `completed = false`, ne compte pas ;
  *   • séance validée → compte.
  *
  * ⚠️ LE DÉNOMINATEUR EST L'ÉTAT ACTUEL DU PROGRAMME, PAS UN TOTAL FIGÉ.

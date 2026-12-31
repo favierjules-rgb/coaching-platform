@@ -46,13 +46,14 @@ export interface ProgressionExercice {
 
 export interface BilanFinSeance {
   /**
-   * L'élève a-t-il coché « Séance terminée » ?
+   * La séance est-elle déclarée terminée (`workout_feedback.completed`) ?
    *
-   * La case part DÉCOCHÉE et le formulaire s'envoie très bien sans elle : un
-   * élève qui a dû s'arrêter en cours de route envoie quand même son retour.
-   * La carte s'en sert pour ne pas lui annoncer une séance terminée qu'il n'a
-   * pas déclarée — le titre est la seule chose qu'elle affirme, elle doit
-   * être vraie.
+   * ⚠️ Depuis le 31/12/2026, le bouton « Séance terminée » envoie toujours
+   * `true` : la case qui permettait d'envoyer un retour sans terminer la
+   * séance a été retirée. `false` ne vient plus que des retours enregistrés
+   * avant, sans la case. La carte s'en sert pour ne pas annoncer une séance
+   * terminée qui ne l'a pas été — le titre est la seule chose qu'elle
+   * affirme, elle doit être vraie.
    */
   seanceTerminee: boolean;
   /** Déclarée par l'élève. `null` s'il ne l'a pas renseignée. */
