@@ -132,6 +132,7 @@
     "test:offline-integration": "npx tsx scripts/tests/offline-integration.mts",
     "test:seance-page-props": "npx tsx scripts/tests/seance-page-props.mts",
     "test:seance-offline-render": "npx tsx scripts/tests/seance-offline-render.mts",
+    "test:seance-terminee-render": "npx tsx scripts/tests/seance-terminee-render.mts",
     "test:garde-fous-affichage": "npx tsx scripts/tests/garde-fous-affichage.mts",
     "test:logout-menu": "npx tsx scripts/tests/logout-menu-render.mts",
     "test:parcours-offline": "npx tsx scripts/tests/parcours-offline-render.mts",

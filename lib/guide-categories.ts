@@ -374,14 +374,6 @@ const ENTRAINEMENT_SEANCE: EspaceGuide = {
       attenteMs: 1000,
     },
     {
-      id: "seance-terminee",
-      cible: "seance-terminee",
-      href: "/entrainement/seance",
-      titre: "Consultée, réalisée, enregistrée",
-      texte:
-        "Trois choses différentes. Ouvrir la séance ne l'enregistre pas. Cocher un bloc note ce bloc. Cette case-ci déclare la SÉANCE terminée — et rien n'est transmis tant que vous n'avez pas enregistré votre retour, à la fin.",
-    },
-    {
       id: "seance-rpe",
       cible: "seance-rpe",
       href: "/entrainement/seance",
@@ -418,9 +410,12 @@ const ENTRAINEMENT_SEANCE: EspaceGuide = {
       id: "seance-enregistrer",
       cible: "seance-enregistrer",
       href: "/entrainement/seance",
-      titre: "Enregistrer votre retour",
+      titre: "Terminer la séance",
+      /* ⚠️ DEPUIS LE 31/12/2026, CE BOUTON TERMINE LA SÉANCE. La case « Séance
+         terminée » (et son étape « Consultée, réalisée, enregistrée ») a été
+         retirée : l'envoi vaut déclaration de fin de séance. */
       texte:
-        "Ce bouton transmet tout : blocs réalisés, RPE, durée, commentaire et gênes. Tant que vous ne l'avez pas pressé, rien n'est parti. Pendant l'envoi, il affiche « Enregistrement… » et reste inactif.",
+        "Ce bouton termine la séance et transmet tout : séries, blocs réalisés, RPE, durée, commentaire et gênes. Ouvrir la séance ne l'enregistre pas, et rien n'est parti tant que vous ne l'avez pas pressé. Une fois la séance terminée, vos performances servent de repères pour les suivantes. Pendant l'envoi, il affiche « Enregistrement… » et reste inactif.",
     },
   ],
 };

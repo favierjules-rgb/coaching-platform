@@ -122,6 +122,14 @@ interface EtatBrouillonSeance {
   substitutions: Record<string, ExerciseSubstituteOption | null>;
   videosExercice: Record<string, string | null>;
   blockDrafts: Record<string, CardioBlockDraft>;
+  /**
+   * ⚠️ TOUJOURS `true` DEPUIS LE 31/12/2026. La case « Séance terminée » a été
+   * retirée : c'est le bouton « Séance terminée » qui valide. Le champ reste
+   * dans le brouillon pour que les brouillons déjà enregistrés sur les
+   * appareils (qui le portent) restent lisibles par `estEtatBrouillonSeance`,
+   * mais sa valeur n'est plus jamais relue : un ancien brouillon à `false` ne
+   * peut pas faire partir une séance non terminée.
+   */
   completed: boolean;
   globalRpe: string;
   globalComment: string;
@@ -130,6 +138,26 @@ interface EtatBrouillonSeance {
   painDetail: string;
   durationMinutes: string;
 }
+
+/*
+ * ⚠️ PLUS DE CASE « SÉANCE TERMINÉE ». Mesuré dans le code avant ce
+ * chantier : `completed` partait à `false` et seule la case le passait à
+ * `true`. Or tout ce qui suit dépend de `workout_feedback.completed` :
+ *   - le trigger serveur n'écrit `session_status = 'done'` et la
+ *     photographie du prescrit (`prescribed_snapshot`) que si `completed` ;
+ *   - `performed_at` reste NULL si `completed` est faux
+ *     (`saveWorkoutFeedback`, `champsHistorique`) ;
+ *   - les repères « Dernières perfs » et les indicateurs de surcharge
+ *     progressive (`lib/indicateurs-progression.ts`, nourris par
+ *     `buildPreviousPerformanceIndex`) ne lisent que les retours
+ *     `completed === true` (`lib/previous-performance.ts`, de même que
+ *     `lib/performance-exercice.ts`) ;
+ *   - la progression du programme ne compte que les séances terminées.
+ * Les séries étaient bien enregistrées, mais une case oubliée les rendait
+ * invisibles pour tout ce qui précède. Envoyer le retour, c'est désormais
+ * terminer la séance.
+ */
+const SEANCE_TERMINEE = true as const;
 
 /**
  * CE BROUILLON A-T-IL LA FORME D'UN ÉTAT DE FORMULAIRE ?
@@ -556,7 +584,6 @@ export function SessionFeedbackSection({
   const [videosExercice, setVideosExercice] = useState<Record<string, string | null>>({});
   const changerVideo = (exerciseId: string, chemin: string | null) =>
     setVideosExercice((prev) => ({ ...prev, [exerciseId]: chemin }));
-  const [completed, setCompleted] = useState(false);
   const [globalRpe, setGlobalRpe] = useState("");
   const [globalComment, setGlobalComment] = useState("");
   const [pain, setPain] = useState("");
@@ -583,8 +610,8 @@ export function SessionFeedbackSection({
   /**
    * F2 — la carte de fin de séance s'ALLUME-t-elle ?
    *
-   * Vrai uniquement quand l'élève vient de cliquer sur « Enregistrer mon
-   * retour » pour une PREMIÈRE soumission. C'est de l'état de composant :
+   * Vrai uniquement quand l'élève vient de cliquer sur « Séance terminée »
+   * pour une PREMIÈRE soumission. C'est de l'état de composant :
    * il ne survit donc pas à un rechargement, et rouvrir la séance demain
    * montrera la même carte, chiffres compris, mais immobile.
    *
@@ -685,7 +712,7 @@ export function SessionFeedbackSection({
       substitutions,
       videosExercice,
       blockDrafts,
-      completed,
+      completed: SEANCE_TERMINEE,
       globalRpe,
       globalComment,
       pain,
@@ -694,7 +721,7 @@ export function SessionFeedbackSection({
       durationMinutes,
     }),
     [
-      exerciseFeedback, substitutions, videosExercice, blockDrafts, completed,
+      exerciseFeedback, substitutions, videosExercice, blockDrafts,
       globalRpe, globalComment, pain, painLevel, painDetail, durationMinutes,
     ],
   );
@@ -807,7 +834,7 @@ export function SessionFeedbackSection({
       setSubstitutions(b.substitutions ?? {});
       setVideosExercice(b.videosExercice ?? {});
       setBlockDrafts(b.blockDrafts ?? {});
-      setCompleted(b.completed);
+      // `b.completed` n'est plus relu : voir `EtatBrouillonSeance.completed`.
       setGlobalRpe(b.globalRpe);
       setGlobalComment(b.globalComment);
       setPain(b.pain);
@@ -917,7 +944,8 @@ export function SessionFeedbackSection({
         cardioPayloads,
         substitutions,
         videosExercice,
-        completed,
+        // Le clic sur « Séance terminée » EST la déclaration de fin de séance.
+        completed: SEANCE_TERMINEE,
         globalRpe,
         globalComment,
         painText,
@@ -1069,7 +1097,7 @@ export function SessionFeedbackSection({
         programId,
         refLabel: sessionRefLabel,
         date: submittedAt.slice(0, 10),
-        completed,
+        completed: SEANCE_TERMINEE,
         rpe: globalRpeValue,
         pain: painText,
         comment: globalComment,
@@ -1184,7 +1212,6 @@ export function SessionFeedbackSection({
       }
       return restauré;
     });
-    setCompleted(existingFeedback.completed ?? false);
     setGlobalRpe(existingFeedback.rpe !== null ? String(existingFeedback.rpe) : "");
     setGlobalComment(existingFeedback.comment);
     if (hasCardio) {
@@ -1537,16 +1564,6 @@ export function SessionFeedbackSection({
         </h2>
 
         <div className="flex flex-col gap-5">
-          <label data-guide="seance-terminee" className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-control border border-border bg-background px-4 py-3 text-sm text-foreground transition-colors focus-within:ring-2 focus-within:ring-primary/40 hover:border-border-strong">
-            <input
-              type="checkbox"
-              checked={completed}
-              onChange={(event) => setCompleted(event.target.checked)}
-              className="h-4 w-4 accent-primary"
-            />
-            Séance terminée
-          </label>
-
           <div data-guide="seance-rpe">
             <label
               htmlFor="global-rpe"
@@ -1707,7 +1724,7 @@ export function SessionFeedbackSection({
             disabled={submitting}
             className="pressable mt-2 min-h-[48px] rounded-control bg-primary py-4 text-center text-xs font-bold uppercase tracking-widest text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {submitting ? "Enregistrement…" : "Enregistrer mon retour"}
+            {submitting ? "Enregistrement…" : "Séance terminée"}
           </button>
         </div>
       </div>

@@ -20,7 +20,7 @@ import {
  * ────────────────────────────────────────────────────────────────────────
  * L'ANIMATION NE SE JOUE QU'À L'ENVOI
  * ────────────────────────────────────────────────────────────────────────
- * `celebre` n'est vrai qu'au retour du clic sur « Enregistrer mon retour ».
+ * `celebre` n'est vrai qu'au retour du clic sur « Séance terminée ».
  * En rouvrant la séance plus tard, l'élève retrouve la même carte, chiffres
  * compris, mais immobile. Une étincelle qui se rejoue à chaque visite cesse
  * d'être une récompense et devient un tic — c'est la règle de fréquence de
@@ -95,11 +95,10 @@ export function SessionCompletionCard({ bilan, celebre, children }: SessionCompl
 
       {/*
         LE TITRE NE DOIT AFFIRMER QUE CE QUI EST VRAI.
-        « Séance terminée » est une DÉCLARATION de l'élève, pas une conséquence
-        de l'envoi : la case part décochée et le retour s'envoie très bien sans
-        elle — c'est même le cas d'un élève qui a dû s'arrêter en route. Lui
-        annoncer une séance terminée qu'il n'a pas déclarée serait la seule
-        chose fausse de cette carte.
+        « Séance terminée » reprend `workout_feedback.completed`. Depuis le
+        31/12/2026, le bouton « Séance terminée » envoie toujours `true` : tout
+        nouveau retour est une séance terminée. « Retour envoyé » ne s'affiche
+        plus que pour les retours enregistrés avant, sans la case cochée.
       */}
       <h3 className="mb-1 font-heading text-base font-bold uppercase text-foreground">
         {bilan.seanceTerminee ? "Séance terminée" : "Retour envoyé"}
