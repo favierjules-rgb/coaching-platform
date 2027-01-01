@@ -523,7 +523,13 @@ await (async () => {
       ["45 kg×13", "45 kg×14", "47 kg×10"],
       "les séries reviennent dans l'ordre des numéros",
     );
-    assert.ok(texteRendu(rendreCarte({ indicateurs: null })).includes("charge conseillée RIR 1"));
+    // ⚠️ ADAPTÉ AU LOT R6, retour de contrôle du 01/01/2027 : le résumé sous le titre ne répète plus ce que les séries affichent déjà (placeholders).
+    // Sans recommandation, chaque série montre « Charge (RIR 1) » : la charge
+    // conseillée n'est plus répétée au-dessus. Avec une recommandation, les
+    // séries montrent « Reco … » : la charge conseillée reste alors au résumé.
+    const sansReco = texteRendu(rendreCarte({ indicateurs: null }));
+    assert.ok(!sansReco.includes("charge conseillée RIR 1") && sansReco.split('placeholder="Charge (RIR 1)"').length - 1 >= 1);
+    assert.equal(sansReco.split('placeholder="Charge (RIR 1)"').length - 1, sansReco.split('data-serie-cadre=').length - 1, "chaque série porte la charge conseillée");
   });
 })();
 

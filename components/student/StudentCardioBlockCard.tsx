@@ -40,6 +40,7 @@ export function StudentCardioBlockCard({
   block,
   references,
   reglagesZones,
+  dansParcours = false,
 }: {
   block: StudentCardioBlockView;
   /**
@@ -51,6 +52,12 @@ export function StudentCardioBlockCard({
    */
   references?: ReferencesAthlete;
   reglagesZones?: ReglagesZones;
+  /**
+   * Lot R6 — rendu DANS une carte du parcours de séance, dont le bandeau
+   * nomme déjà le bloc (« Bloc 1 · Cardio · Échauffement ») : ni second
+   * titre, ni second cadre coloré. Le type et le sport restent affichés.
+   */
+  dansParcours?: boolean;
 }) {
   const color = BLOCK_COLOR_STYLES[normalizeColorKey(block.colorKey, "blue")];
   return (
@@ -60,8 +67,9 @@ export function StudentCardioBlockCard({
        repli au lieu de disparaître. */
     <section
       data-guide="seance-carte-cardio"
-      className={`rounded-card border border-l-4 border-border ${color.borderLeft} ${color.softBg} p-5 shadow-soft`}
+      className={dansParcours ? "px-3 pt-3 sm:px-4" : `rounded-card border border-l-4 border-border ${color.borderLeft} ${color.softBg} p-5 shadow-soft`}
     >
+      {!dansParcours && (
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <span className={`h-2.5 w-2.5 flex-shrink-0 rounded-full ${color.dot}`} aria-hidden="true" />
         <Activity size={15} className="flex-shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -70,7 +78,8 @@ export function StudentCardioBlockCard({
           · {block.title || cardioTypeLabels[block.cardioType]}
         </h2>
       </div>
-      <p className="mb-4 text-xs uppercase tracking-wide text-muted-foreground">
+      )}
+      <p className={`${dansParcours ? "mb-3" : "mb-4"} text-xs uppercase tracking-wide text-muted-foreground`}>
         {cardioTypeLabels[block.cardioType]}
         {block.sport ? ` · ${LIBELLE_SPORT[block.sport] ?? block.sport}` : ""}
         {block.machineType ? ` · ${machineTypeLabels[block.machineType]}` : ""}

@@ -228,10 +228,13 @@ test("17. sérialisation : prescription invalide → refus AVANT le réseau, mes
 
 test("18. coche automatique : série terminée cochée, série entamée « à compléter », vide sans mention", () => {
   const html = carte(exercice({ prescriptionForce: pf({ mode: "rir", intensites: "2" }) }), RECORDS, feedback(), ["terminee", "incomplete", "vide"]);
-  assert.match(html, /data-etat-serie="terminee"[^>]*>Série 1<svg[^>]*lucide-check/);
+  // ⚠️ ADAPTÉ AU LOT R6, retour de contrôle du 01/01/2027 : le numéro seul à l'écran (« 1 », « 2 »…), « Série » conservé pour les lecteurs d'écran.
+  // « à compléter » reste dit (lecteur d'écran) ; le motif visible est porté
+  // par `motifsSeries` (voir seance-compacte, B4).
+  assert.match(html, /data-etat-serie="terminee"[^>]*><span class="sr-only">Série <\/span>1<svg[^>]*lucide-check/);
   assert.match(html, /<span class="sr-only">terminée<\/span>/);
-  assert.match(html, /data-etat-serie="incomplete"[^>]*>Série 2<span[^>]*>· à compléter<\/span>/);
-  assert.match(html, /data-etat-serie="vide"[^>]*>Série 3<\/span>/);
+  assert.match(html, /data-etat-serie="incomplete"[^>]*><span class="sr-only">Série <\/span>2<span class="sr-only">à compléter<\/span>/);
+  assert.match(html, /data-etat-serie="vide"[^>]*><span class="sr-only">Série <\/span>3<\/span>/);
   assert.ok(!/<button[^>]*>[^<]*Valider la série/.test(html), "aucune validation manuelle");
 });
 

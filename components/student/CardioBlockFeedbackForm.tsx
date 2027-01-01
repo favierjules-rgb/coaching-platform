@@ -34,6 +34,7 @@ export function CardioBlockFeedbackForm({
   draft,
   error,
   onChange,
+  dansParcours = false,
 }: {
   blockId: string;
   blockLabel: string;
@@ -41,6 +42,8 @@ export function CardioBlockFeedbackForm({
   draft: CardioBlockDraft;
   error: string | null;
   onChange: (next: CardioBlockDraft) => void;
+  /** Lot R6 — dans la carte du parcours : le nom du bloc, déjà au bandeau, n'est pas répété. */
+  dansParcours?: boolean;
 }) {
   const patch = (partial: Partial<CardioBlockDraft>) => onChange(appliquerModificationCardio(draft, prescribed, partial));
   const id = (suffix: string) => `cardio-${blockId}-${suffix}`;
@@ -57,7 +60,7 @@ export function CardioBlockFeedbackForm({
       <h3 className="mb-1 text-xs font-bold uppercase tracking-widest text-foreground">
         Réalisation du bloc
       </h3>
-      <p className="mb-3 text-xs text-muted-foreground">{blockLabel}</p>
+      {!dansParcours && <p className="mb-3 text-xs text-muted-foreground">{blockLabel}</p>}
       {affichees.preremplies && (
         <p data-cardio-prerempli="true" className="mb-3 text-xs leading-snug text-muted-foreground">
           Valeurs prescrites préremplies : coche « Bloc terminé » si tu les as réalisées, sinon corrige-les.

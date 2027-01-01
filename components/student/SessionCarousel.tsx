@@ -13,6 +13,7 @@ import {
 } from "@/lib/student-session-carousel";
 import type { StudentCardioBlockView, StudentSessionBlockView } from "@/lib/student-session-blocks";
 import { normalizeColorKey } from "@/lib/training-block-editing";
+import type { ColorKey } from "@/lib/ui/color-keys";
 import type { Exercise } from "@/types";
 
 /**
@@ -218,7 +219,11 @@ export function SessionCarousel({
   const libelle = libelleCarte(carteActive);
 
   return (
-    <div className="flex flex-col gap-3" onKeyDown={onKeyDown}>
+    // Lot R6 : `touch-manipulation` — aucun zoom au double toucher sur le
+    // parcours (iOS zoome sur deux touchers rapprochés : la page glissait
+    // alors de côté et les cartes sortaient de l'écran). Le pincement reste
+    // possible : le zoom de l'utilisateur n'est jamais bloqué.
+    <div className="flex touch-manipulation flex-col gap-3" onKeyDown={onKeyDown}>
       <div
         ref={rail}
         // `region` + libellé : un lecteur d'écran annonce le parcours, et
@@ -233,7 +238,15 @@ export function SessionCarousel({
           <div
             key={carte.cleCarte}
             data-carte-seance={carte.kind}
-            className={`flex w-full flex-shrink-0 snap-start flex-col overflow-hidden rounded-card border-l-4 ${bordureGauche(carte)} sm:w-[85%] lg:w-[72%] lg:max-w-2xl`}
+            // Lot R6 : plus de liseré à gauche — la couleur du bloc, atténuée,
+            // fait le tour de la carte.
+            // ⚠️ `relative` : mesuré le 01/01/2027 dans Chromium (390 px,
+            // téléphone) — les textes réservés aux lecteurs d'écran
+            // (`sr-only`, en position absolue) des cartes hors écran
+            // échappaient au rail et élargissaient la PAGE (2031 px pour
+            // 390) : la page glissait de côté. Positionnée, la carte les
+            // contient et son `overflow-hidden` les coupe.
+            className={`relative flex w-full flex-shrink-0 snap-start flex-col overflow-hidden rounded-card border ${bordureCarte(carte)} sm:w-[85%] lg:w-[72%] lg:max-w-2xl`}
           >
             <BandeauBloc carte={carte} />
             {/*
@@ -320,12 +333,23 @@ export function SessionCarousel({
 }
 
 /**
- * La couleur du liseré gauche d'une carte — même table et même valeur de repli
- * que le bandeau, pour que le trait et l'en-tête ne puissent jamais diverger.
+ * Lot R6 — le CADRE d'une carte : la couleur du bloc, très atténuée, sur tout
+ * le tour (plus de liseré gauche de 4 px). Même clé et même valeur de repli
+ * que le bandeau, pour que le cadre et l'en-tête ne divergent jamais.
  */
-function bordureGauche(carte: CarteSeance): string {
+const BORDURE_CARTE = {
+  gray: "border-neutral-400/25",
+  red: "border-red-500/25",
+  orange: "border-orange-500/25",
+  yellow: "border-yellow-500/25",
+  green: "border-green-500/25",
+  blue: "border-blue-500/25",
+  purple: "border-purple-500/25",
+} as const satisfies Record<ColorKey, string>;
+
+function bordureCarte(carte: CarteSeance): string {
   const estCardio = carte.kind !== "exercice";
-  return BLOCK_COLOR_STYLES[normalizeColorKey(carte.colorKey, estCardio ? "blue" : "gray")].borderLeft;
+  return BORDURE_CARTE[normalizeColorKey(carte.colorKey, estCardio ? "blue" : "gray")];
 }
 
 /**

@@ -432,8 +432,10 @@ await test("RPE-HALF9. un programme à RPE 6,5 est correctement rendu côté él
     } as never),
   );
 
-  // La prescription est affichée telle que le coach l'a écrite…
-  assert.ok(html.includes("6,5-7-7,5"), "le RPE cible prescrit doit apparaître");
+  // ⚠️ ADAPTÉ AU LOT R6, retour de contrôle du 01/01/2027 : le résumé sous le titre ne répète plus ce que les séries affichent déjà (placeholders).
+  // Avant : la chaîne « 6,5-7-7,5 » au résumé. Désormais la prescription se
+  // lit série par série (placeholders ci-dessous) et n'est plus répétée.
+  assert.ok(!html.includes("RPE cible"), "le RPE cible n'est pas répété au résumé");
   // …et le RPE de chaque série est proposé en placeholder, série par série.
   // …et le RPE de chaque série est proposé en placeholder, série par série,
   // FRANCISÉ : « RPE 6,5 » et non « RPE 6.5 ».

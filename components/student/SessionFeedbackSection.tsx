@@ -17,7 +17,13 @@ import { RecordsDetectesRetour } from "@/components/force/RecordsDetectesRetour"
 import { isUuid } from "@/lib/uuid";
 import { nomsDesExercicesDuRetour } from "@/lib/force/detection";
 import { lireRirSaisi, type ExigencesSerie } from "@/lib/force/prescription";
-import { etatsVisuelsSeries, exerciceTermineVisuel, type EtatVisuelSerie } from "@/lib/force/etats-visuels-series";
+import {
+  LIBELLES_SERIE_INCOMPLETE,
+  etatsVisuelsSeries,
+  exerciceTermineVisuel,
+  motifSerieIncomplete,
+  type EtatVisuelSerie,
+} from "@/lib/force/etats-visuels-series";
 import {
   exigencesDeLExercice,
   prescriptionAffichee,
@@ -636,6 +642,23 @@ export function SessionFeedbackSection({
     for (const [id, exigences] of exigencesParExercice) {
       const saisie = exerciseFeedback[id];
       if (saisie) table.set(id, etatsVisuelsSeries(exigences, saisie.sets));
+    }
+    return table;
+  }, [exigencesParExercice, exerciseFeedback]);
+  // Lot R6 : le motif d'une série grise, affiché sous la série — la même
+  // fonction que la validation finale, donc le même message.
+  const motifsParExercice = useMemo(() => {
+    const table = new Map<string, (string | null)[]>();
+    for (const [id, exigences] of exigencesParExercice) {
+      const saisie = exerciseFeedback[id];
+      if (!saisie) continue;
+      table.set(
+        id,
+        saisie.sets.map((set) => {
+          const motif = motifSerieIncomplete(exigences, set);
+          return motif === null ? null : LIBELLES_SERIE_INCOMPLETE[motif];
+        }),
+      );
     }
     return table;
   }, [exigencesParExercice, exerciseFeedback]);
@@ -1550,7 +1573,9 @@ export function SessionFeedbackSection({
   return (
     // Refonte apple-ui : formulaire recentré dans une colonne principale à
     // largeur maximale cohérente (grand écran) — purement visuel.
-    <form onSubmit={handleSubmit} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    // Lot R6 : `touch-manipulation` sur tout le formulaire de séance — pas de
+    // zoom au double toucher pendant la saisie (le pincement reste permis).
+    <form onSubmit={handleSubmit} className="mx-auto flex w-full max-w-3xl touch-manipulation flex-col gap-6">
       {/* ⚠️ RENDU ICI, ET PAS DANS LA PAGE. Le bandeau affiche l'état du
           brouillon et porte son effacement : ces deux choses vivent dans ce
           composant, et les remonter à la page aurait demandé d'exposer le
@@ -1615,6 +1640,7 @@ export function SessionFeedbackSection({
             comparaison={comparaisonsParExercice.get(exercise.id) ?? null}
             prescriptionForce={prescriptionsParExercice.get(exercise.id) ?? null}
             etatsSeries={etatsParExercice.get(exercise.id) ?? null}
+            motifsSeries={motifsParExercice.get(exercise.id) ?? null}
             onSetChange={(setNumber, field, value) => handleSetChange(exercise.id, setNumber, field, value)}
             onCommentChange={(value) => handleCommentChange(exercise.id, value)}
             substitute={substitutions[exercise.id] ?? null}
@@ -1649,7 +1675,9 @@ export function SessionFeedbackSection({
           />
         )}
         renderCardioPrescription={(block) => (
-          <StudentCardioBlockCard block={block} references={referencesEleve} reglagesZones={reglagesZonesEleve} />
+          // Lot R6 : dans le parcours, le bandeau de la carte nomme déjà le
+          // bloc — la prescription ne répète ni le titre ni son cadre.
+          <StudentCardioBlockCard block={block} references={referencesEleve} reglagesZones={reglagesZonesEleve} dansParcours />
         )}
         // La validation d'un bloc cardio est une CARTE DU PARCOURS, plus un
         // pied de page sous la séance entière. Le formulaire est le même,
@@ -1666,6 +1694,7 @@ export function SessionFeedbackSection({
               draft={draftFor(block.id)}
               error={blockErrors[block.id] ?? null}
               onChange={(next) => patchBlockDraft(block.id, next)}
+              dansParcours
             />
           );
         }}

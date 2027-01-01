@@ -92,7 +92,8 @@ await (async () => {
     const html = rendreCarte({});
     assert.equal(html.split("Dernières perfs").length - 1, 0);
     // SSR : React insère un nœud-commentaire entre « Série » et le numéro.
-    assert.ok(html.includes("Retour élève") && /Série (<!-- -->)?1/.test(html));
+    // ⚠️ ADAPTÉ AU LOT R6, retour de contrôle du 01/01/2027 : le numéro seul à l'écran (« 1 », « 2 »…), « Série » conservé pour les lecteurs d'écran.
+    assert.ok(html.includes("Retour élève") && /<span class="sr-only">Série <\/span>(<!-- -->)?1/.test(html));
     assert.ok(html.includes("rounded-card") && html.includes("shadow-soft"), "surface arrondie, ombre légère");
   });
 
@@ -192,7 +193,7 @@ await (async () => {
     // côte à côte, RPE pleine largeur (grid-cols-2 ×3, col-span-2 ×6).
     // Mobile R6 : UNE ligne par série — libellé, charge, reps, RPE — et plus
     // aucune cellule étirée sur deux colonnes.
-    assert.equal(html.split('grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]').length - 1, 3, "une grille d'une ligne par série");
+    assert.equal(html.split('grid-cols-[2rem_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)]').length - 1, 3, "une grille d'une ligne par série");
     assert.equal(html.split("grid-cols-2").length - 1, 0, "plus de grille mobile sur deux colonnes");
     assert.equal(html.split("col-span-2").length - 1, 0, "aucune cellule en pleine largeur sur mobile");
   });

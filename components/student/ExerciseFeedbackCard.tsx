@@ -103,6 +103,13 @@ interface ExerciseFeedbackCardProps {
    * démonstration).
    */
   etatsSeries?: readonly EtatVisuelSerie[] | null;
+  /**
+   * Lot R6 — POURQUOI une série entamée reste grise, dans l'ordre de
+   * `feedback.sets` (`LIBELLES_SERIE_INCOMPLETE`, même règle que la
+   * validation finale). Affiché sous la série, masqué tant que l'élève y
+   * saisit encore. Absent : aucun message.
+   */
+  motifsSeries?: readonly (string | null)[] | null;
   onCommentChange: (value: string) => void;
   /**
    * Remplacement (F3) : SEULS le nom affiché et la vidéo changent. La
@@ -151,17 +158,17 @@ interface ExerciseFeedbackCardProps {
  * et le RPE plus étroit. `min-w-0` partout : aucun débordement horizontal.
  */
 /**
- * LOT R6 — COULEUR D'ÉTAT D'UNE SÉRIE. Gris : vide ou incomplète ; vert :
- * terminée ; doré : la première série terminée à la charge la plus lourde.
- * Seule exception volontaire au monochrome : ces deux couleurs sont le repère
- * demandé par le cahier des charges R6. Transition de couleur courte, coupée
- * si l'utilisateur demande moins de mouvement.
+ * LOT R6 — COULEUR D'ÉTAT D'UNE SÉRIE, sur TOUTE la série (cadre et fond
+ * léger), pas sur un liseré. Gris : vide ou incomplète ; vert : terminée ;
+ * doré : série la plus exigeante de son unité. Seule exception volontaire au
+ * monochrome : le repère demandé par le cahier des charges R6. Transition de
+ * couleur courte, coupée si l'utilisateur demande moins de mouvement.
  */
-const BORDURE_ETAT = {
-  vide: "border-border",
-  incomplete: "border-border",
-  terminee: "border-emerald-600 dark:border-emerald-400",
-  "terminee-doree": "border-amber-500 dark:border-amber-400",
+const CADRE_ETAT = {
+  vide: "border-border/60",
+  incomplete: "border-border/60",
+  terminee: "border-emerald-500/50 bg-emerald-500/10",
+  "terminee-doree": "border-amber-400/60 bg-amber-400/10",
 } as const satisfies Record<EtatVisuelSerie, string>;
 const TEXTE_ETAT = {
   vide: "text-muted-foreground",
@@ -190,6 +197,7 @@ export function ExerciseFeedbackCard({
   horsLigne = false,
   prescriptionForce = null,
   etatsSeries = null,
+  motifsSeries = null,
 }: ExerciseFeedbackCardProps) {
   // Lot R4 : le type de charge décide de la cellule charge (absente au poids du corps).
   const typeCharge = prescriptionForce && !prescriptionForce.illisible ? prescriptionForce.typeCharge : "externe";
@@ -210,7 +218,7 @@ export function ExerciseFeedbackCard({
   // Lot R6 : marge intérieure resserrée sur téléphone (une série tient sur une
   // ligne), hauteur de champ inchangée pour le pouce.
   const champ =
-    "w-full min-w-0 rounded-control border border-border bg-background px-2 py-2.5 text-sm sm:px-3 text-foreground transition-colors placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
+    "w-full min-w-0 rounded-control border border-border bg-background px-2 py-2.5 text-sm placeholder:text-sm sm:px-3 text-foreground transition-colors placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
   // Badge d'indicateur : COIN SUPÉRIEUR GAUCHE de la cellule, hors du flux,
   // et `pointer-events-none` pour qu'un pouce qui vise le champ ne tombe
   // jamais sur le badge. Aucune taille en px figée (invariant vérifié par
@@ -232,6 +240,67 @@ export function ExerciseFeedbackCard({
   // Les superposer au même coin les rendrait illisibles.
   const badgeConseil =
     "pointer-events-none absolute -right-1 -top-1.5 z-10 rounded-full bg-card px-1 text-xs font-semibold leading-tight";
+
+  // Lot R6 : placeholders calculés AVANT le rendu, pour savoir ce que les
+  // séries affichent déjà — le résumé sous le titre ne répète que le reste.
+  const placeholdersParSerie = feedback.sets.map((set, position) => {
+    const previousSet = previous?.sets[set.setNumber] ?? null;
+    // PRIORITÉ DE LA RECOMMANDATION (lot 3) : quand la progression
+    // automatique est active, la cible calculée passe devant la
+    // prescription du coach DANS LES PLACEHOLDERS — jamais dans
+    // `value`, jamais dans l'état, jamais dans le payload. Progression
+    // désactivée : `indicateurs` vaut null, la prescription est
+    // strictement intacte.
+    // Lot R4 : la prescription de CETTE série alimente les placeholders
+    // par le chemin existant — charge prescrite à la place de la charge
+    // conseillée, RPE cible de la série en mode RPE. La priorité de
+    // `resolveSetPlaceholders` est inchangée.
+    const prescriptionSerie = prescriptionForce?.series[position] ?? null;
+    const exercicePourPlaceholders = prescriptionSerie
+      ? {
+          ...exercise,
+          recommendedLoad: prescriptionSerie.charge ?? exercise.recommendedLoad,
+          recommendedRpe: prescriptionSerie.rpeCible ?? exercise.recommendedRpe,
+        }
+      : exercise;
+    const placeholdersCalcules = resolveSetPlaceholders(
+      exercicePourPlaceholders,
+      previousSet,
+      set.setNumber,
+      indicateurs
+        ? {
+            load: formaterChargeUtilisateur(indicateurs.recommandation.chargeKg, indicateurs.unite),
+            reps: String(indicateurs.recommandation.reps),
+          }
+        : null,
+    );
+    // Lot R4 : lest ou assistance — le placeholder nomme ce que le champ
+    // reçoit, sauf quand la recommandation automatique s'affiche
+    // (priorité de `resolveSetPlaceholders` inchangée).
+    const placeholders =
+      chargeSpeciale && !placeholdersCalcules.load.startsWith("Reco")
+        ? {
+            ...placeholdersCalcules,
+            load: prescriptionSerie?.charge ?? (typeCharge === "lest" ? "Lest (kg)" : "Assistance (kg)"),
+          }
+        : placeholdersCalcules;
+    return { prescriptionSerie, placeholders };
+  });
+  // Le remplacement (F3), monté seul ou dans la ligne d'actions vidéo (lot R6).
+  const remplacement = onSubstituteChange
+    ? (dansLigne: boolean) => (
+        <div data-guide="seance-remplacement" className={dansLigne ? "max-w-full" : undefined}>
+          <ExerciseSubstitutionPicker
+            libraryExerciseId={exercise.libraryExerciseId ?? null}
+            substitute={substitute}
+            onChoose={onSubstituteChange}
+            onReset={() => onSubstituteChange(null)}
+            dansLigne={dansLigne}
+            {...(chargerRemplacants ? { chargerRemplacants } : {})}
+          />
+        </div>
+      )
+    : null;
 
   return (
     /* ANCRES DE VISITE GUIDÉE — POSÉES SUR TOUTES LES CARTES, PAS SUR UNE.
@@ -282,13 +351,24 @@ export function ExerciseFeedbackCard({
             data-guide="seance-prescription"
             className="mt-1 text-sm leading-snug text-muted-foreground"
           >
+            {/* Lot R6 : SEULEMENT ce que les séries n'affichent pas déjà. Le
+                nombre de séries se lit aux lignes ; répétitions, charge
+                conseillée et RPE cible ne sont répétés ici que si un
+                placeholder de série ne les montre pas. */}
             {[
-              `${exercise.sets} séries`,
-              `${exercise.reps} reps`,
+              feedback.sets.length === exercise.sets ? null : `${exercise.sets} séries`,
+              exercise.reps.trim() && !placeholdersParSerie.every((p) => p.placeholders.reps === `Reps (${exercise.reps.trim()})`)
+                ? `${exercise.reps} reps`
+                : null,
               `${formaterDuree(exercise.restSeconds)} de repos`,
               exercise.tempo ? `tempo ${exercise.tempo}` : null,
-              exercise.recommendedLoad ? `charge conseillée ${exercise.recommendedLoad}` : null,
-              (exercise.recommendedRpe ?? "").trim() ? `RPE cible ${exercise.recommendedRpe}` : null,
+              exercise.recommendedLoad.trim() &&
+              !placeholdersParSerie.every((p) => p.placeholders.load === `Charge (${exercise.recommendedLoad.trim()})`)
+                ? `charge conseillée ${exercise.recommendedLoad}`
+                : null,
+              (exercise.recommendedRpe ?? "").trim() && !placeholdersParSerie.every((p) => p.placeholders.rpe !== "RPE")
+                ? `RPE cible ${exercise.recommendedRpe}`
+                : null,
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -353,24 +433,7 @@ export function ExerciseFeedbackCard({
             // ligne « Dernières perfs ». La saisie réelle (value) masque tout.
             const previousSet = previous?.sets[set.setNumber] ?? null;
             const previousLabel = formatPreviousSetLabel(previousSet);
-            // PRIORITÉ DE LA RECOMMANDATION (lot 3) : quand la progression
-            // automatique est active, la cible calculée passe devant la
-            // prescription du coach DANS LES PLACEHOLDERS — jamais dans
-            // `value`, jamais dans l'état, jamais dans le payload. Progression
-            // désactivée : `indicateurs` vaut null, la prescription est
-            // strictement intacte.
-            // Lot R4 : la prescription de CETTE série alimente les placeholders
-            // par le chemin existant — charge prescrite à la place de la charge
-            // conseillée, RPE cible de la série en mode RPE. La priorité de
-            // `resolveSetPlaceholders` est inchangée.
-            const prescriptionSerie = prescriptionForce?.series[position] ?? null;
-            const exercicePourPlaceholders = prescriptionSerie
-              ? {
-                  ...exercise,
-                  recommendedLoad: prescriptionSerie.charge ?? exercise.recommendedLoad,
-                  recommendedRpe: prescriptionSerie.rpeCible ?? exercise.recommendedRpe,
-                }
-              : exercise;
+            const { prescriptionSerie, placeholders } = placeholdersParSerie[position];
             const enonceDeSerie =
               prescriptionSerie && prescriptionForce && !prescriptionForce.uniforme ? enonceSerie(prescriptionSerie) : null;
             const detailDeSerie =
@@ -378,27 +441,7 @@ export function ExerciseFeedbackCard({
                 ? (prescriptionSerie.origine ?? prescriptionSerie.absence)
                 : null;
             const etatSerieCourante = etatsSeries?.[position] ?? null;
-            const placeholdersCalcules = resolveSetPlaceholders(
-              exercicePourPlaceholders,
-              previousSet,
-              set.setNumber,
-              indicateurs
-                ? {
-                    load: formaterChargeUtilisateur(indicateurs.recommandation.chargeKg, indicateurs.unite),
-                    reps: String(indicateurs.recommandation.reps),
-                  }
-                : null,
-            );
-            // Lot R4 : lest ou assistance — le placeholder nomme ce que le champ
-            // reçoit, sauf quand la recommandation automatique s'affiche
-            // (priorité de `resolveSetPlaceholders` inchangée).
-            const placeholders =
-              chargeSpeciale && !placeholdersCalcules.load.startsWith("Reco")
-                ? {
-                    ...placeholdersCalcules,
-                    load: prescriptionSerie?.charge ?? (typeCharge === "lest" ? "Lest (kg)" : "Assistance (kg)"),
-                  }
-                : placeholdersCalcules;
+            const motifCourant = etatSerieCourante === "incomplete" ? (motifsSeries?.[position] ?? null) : null;
             // COMPARAISON IMMÉDIATE de CETTE série (lot 2) — indépendante du
             // réglage ON/OFF. `null` dès qu'il n'y a rien à comparer : pas de
             // référence, charge ou répétitions non saisies ou illisibles.
@@ -418,7 +461,8 @@ export function ExerciseFeedbackCard({
             return (
               <div
                 key={set.setNumber}
-                className={`flex flex-col gap-1 border-l-2 pl-2 transition-colors duration-150 motion-reduce:transition-none ${etatSerieCourante ? BORDURE_ETAT[etatSerieCourante] : "border-transparent"}`}
+                data-serie-cadre={set.setNumber}
+                className={`group flex flex-col gap-1 rounded-control border px-1.5 py-1.5 transition-colors duration-150 motion-reduce:transition-none sm:px-2 ${etatSerieCourante ? CADRE_ETAT[etatSerieCourante] : "border-transparent"}`}
               >
                 {(enonceDeSerie || detailDeSerie) && (
                   <div className="grid grid-cols-1 sm:grid-cols-[72px_1fr]">
@@ -450,13 +494,18 @@ export function ExerciseFeedbackCard({
                   {...(position === 0 ? { "data-guide": "seance-serie" } : {})}
                   // Lot R6 : UNE LIGNE PAR SÉRIE, même sur téléphone —
                   // [libellé | charge | reps | RPE ou RIR].
-                  className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-1.5 sm:grid-cols-[72px_1fr_1fr_84px] sm:gap-2"
+                  // Colonne du numéro ÉTROITE et FIXE : toutes les lignes
+                  // s'alignent, et la charge garde la place de son repère.
+                  className="grid grid-cols-[2rem_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)] items-center gap-1.5 sm:grid-cols-[72px_1fr_1fr_84px] sm:gap-2"
                 >
                   <span
                     {...(etatSerieCourante ? { "data-etat-serie": etatSerieCourante } : {})}
-                    className={`inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium ${etatSerieCourante ? TEXTE_ETAT[etatSerieCourante] : "text-muted-foreground"}`}
+                    className={`inline-flex items-center gap-0.5 whitespace-nowrap text-sm font-semibold tabular-nums ${etatSerieCourante ? TEXTE_ETAT[etatSerieCourante] : "text-muted-foreground"}`}
                   >
-                    Série {set.setNumber}
+                    {/* Lot R6 : le numéro seul à l'écran ; « Série » reste lu
+                        par les lecteurs d'écran. */}
+                    <span className="sr-only">Série </span>
+                    {set.setNumber}
                     {/* Lots R4 et R6 — la coche apparaît d'elle-même dès que
                         les champs obligatoires sont renseignés et lisibles ;
                         aucune action de l'élève, aucune animation. */}
@@ -468,9 +517,7 @@ export function ExerciseFeedbackCard({
                         </span>
                       </>
                     )}
-                    {etatSerieCourante === "incomplete" && (
-                      <span className="sr-only font-normal text-muted-foreground/80 sm:not-sr-only">· à compléter</span>
-                    )}
+                    {etatSerieCourante === "incomplete" && <span className="sr-only">à compléter</span>}
                   </span>
                   {/* CELLULE CHARGE — DEUX INFORMATIONS, DEUX COINS.
                       À GAUCHE : l'écart de charge face à la référence, verdict
@@ -594,6 +641,14 @@ export function ExerciseFeedbackCard({
                   />
                   )}
                 </div>
+                {/* Lot R6 — message explicite : pourquoi la série reste grise
+                    (même règle que la validation finale). Masqué tant que
+                    l'élève saisit dans CETTE série, pour ne pas le couper. */}
+                {motifCourant && (
+                  <p data-motif-serie={set.setNumber} className="text-xs leading-snug text-muted-foreground group-focus-within:hidden">
+                    {motifCourant.charAt(0).toUpperCase() + motifCourant.slice(1)}.
+                  </p>
+                )}
               </div>
             );
           })}
@@ -614,6 +669,9 @@ export function ExerciseFeedbackCard({
         {/* La vidéo vit au même endroit que le remplacement, et pour la
             même raison : c'est une action de séance posée SOUS le retour de
             l'exercice, jamais une information de prescription. */}
+        {/* Lot R6 : « Importer », « Filmer » et le remplacement sur UNE
+            ligne. Le remplacement est confié au champ vidéo, qui le pose à
+            côté de ses propres boutons sans le connaître. */}
         {onVideoChange && studentId && (
           <ExerciseVideoField
             studentId={studentId}
@@ -622,20 +680,11 @@ export function ExerciseFeedbackCard({
             {...(deposerVideo ? { deposer: deposerVideo } : {})}
             {...(resoudreUrlVideo ? { resoudreUrl: resoudreUrlVideo } : {})}
             horsLigne={horsLigne}
+            {...(remplacement ? { actionsSupplementaires: remplacement(true) } : {})}
           />
         )}
 
-        {onSubstituteChange && (
-          <div data-guide="seance-remplacement">
-            <ExerciseSubstitutionPicker
-            libraryExerciseId={exercise.libraryExerciseId ?? null}
-            substitute={substitute}
-            onChoose={onSubstituteChange}
-            onReset={() => onSubstituteChange(null)}
-            {...(chargerRemplacants ? { chargerRemplacants } : {})}
-          />
-          </div>
-        )}
+        {remplacement && !(onVideoChange && studentId) && remplacement(false)}
       </div>
     </div>
   );

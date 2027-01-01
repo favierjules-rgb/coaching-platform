@@ -8,6 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createElement } from "react";
 
 import { SessionCarousel } from "@/components/student/SessionCarousel";
+import { ExerciseFeedbackCard } from "@/components/student/ExerciseFeedbackCard";
 import { SessionFeedbackSection } from "@/components/student/SessionFeedbackSection";
 import { orderedStudentSessionBlocks } from "@/lib/student-session-blocks";
 import type { AdminCardioBlock, Exercise, TrainingBlock } from "@/types";
@@ -90,13 +91,45 @@ const harnais = {
     const rail = document.querySelector<HTMLElement>("[data-rail-seance]")!;
     return Array.from(rail.children[carte].querySelectorAll<HTMLElement>("[data-etat-serie]")).map((e) => e.dataset.etatSerie ?? "");
   },
+  /** Couleur du CADRE et du FOND de chaque série (lot R6 : la couleur englobe toute la série). */
   couleursBordure(carte: number) {
     const rail = document.querySelector<HTMLElement>("[data-rail-seance]")!;
-    return Array.from(rail.children[carte].querySelectorAll<HTMLElement>("[data-etat-serie]")).map((e) => {
-      const ligne = e.closest<HTMLElement>(".border-l-2")!;
-      return getComputedStyle(ligne).borderLeftColor;
+    return Array.from(rail.children[carte].querySelectorAll<HTMLElement>("[data-serie-cadre]")).map((cadre) => {
+      const style = getComputedStyle(cadre);
+      return `${style.borderTopColor}|${style.borderLeftColor}|${style.backgroundColor}`;
     });
   },
+  /** La carte d'exercice seule, avec vidéo et remplacement (chemin réel), dans une largeur donnée. */
+  async monterCarteActions(largeur: number) {
+    nouvelleRacine().render(
+      createElement("div", { style: { width: `${largeur}px` } },
+        createElement(ExerciseFeedbackCard, {
+          exercise: { ...exercice("ex-a", "Squat", 0, "https://youtu.be/dQw4w9WgXcQ"), libraryExerciseId: "lib-a" } as unknown as Exercise,
+          index: 0,
+          feedback: { studentId: "e", sessionId: "s", exerciseId: "ex-a", exerciseName: "Squat", rpe: null, comment: "",
+            sets: [1, 2].map((n) => ({ studentId: "e", sessionId: "s", exerciseId: "ex-a", setNumber: n, loadUsed: "", repsDone: "", rpe: "" })) },
+          onSetChange: () => {}, onCommentChange: () => {},
+          studentId: "e", videoPath: null, onVideoChange: () => {}, onSubstituteChange: () => {},
+        })),
+    );
+    await new Promise((ok) => setTimeout(ok, 150));
+  },
+  ligneActions() {
+    const boutons = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).filter((b) =>
+      /Importer une vidéo|Filmer|Exercice indisponible/.test(b.textContent ?? ""));
+    const racine = document.getElementById("racine")!.firstElementChild as HTMLElement;
+    return {
+      // Le libellé VISIBLE : la version courte (aria-hidden) quand elle est affichée.
+      libelles: boutons.map((b) => {
+        const court = b.querySelector<HTMLElement>('span[aria-hidden="true"]');
+        return (court && getComputedStyle(court).display !== "none" ? court.textContent : b.innerText)?.trim() ?? "";
+      }),
+      hauts: boutons.map((b) => Math.round(b.getBoundingClientRect().top)),
+      deborde: racine.scrollWidth > racine.clientWidth + 1,
+    };
+  },
+  largeurPage: () => ({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth }),
+  actionTactile: () => getComputedStyle(document.querySelector("[data-rail-seance]")!.parentElement!).touchAction,
   geometrieSeries(carte: number) {
     const rail = document.querySelector<HTMLElement>("[data-rail-seance]")!;
     return Array.from(rail.children[carte].querySelectorAll<HTMLElement>("[data-etat-serie]")).map((e) => {

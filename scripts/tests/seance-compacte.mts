@@ -22,6 +22,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 
 import { CardioBlockFeedbackForm } from "../../components/student/CardioBlockFeedbackForm";
+import { StudentCardioBlockCard } from "../../components/student/StudentCardioBlockCard";
 import { ExerciseFeedbackCard } from "../../components/student/ExerciseFeedbackCard";
 import {
   emptyCardioBlockDraft,
@@ -175,23 +176,72 @@ test("B1. le NOM ouvre la démonstration : bouton dans le titre, 44 px, jamais u
   assert.match(sans, /<h3[^>]*>Squat<\/h3>/, "sans vidéo, le nom n'est pas un bouton");
 });
 
-test("B2. une ligne par série ; gris, vert, doré sur la bordure et le libellé", () => {
+test("B2. une ligne par série, numéro seul ; la couleur d'état englobe TOUTE la série (cadre + fond)", () => {
+  // Retour de contrôle du 01/01/2027 : plus de liseré, plus de « Série N » à l'écran.
   const html = carte(exercice(), saisie([["80", "5", "8"], ["90", "5", "8"], ["", "5", ""]]), ["terminee", "terminee-doree", "incomplete"]);
-  assert.equal(html.split("grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]").length - 1, 3);
-  assert.match(html, /border-l-2 pl-2[^"]*border-emerald-600[\s\S]*data-etat-serie="terminee"[^>]*text-emerald-700[^>]*>Série 1<svg[^>]*lucide-check[\s\S]*?<\/svg><span class="sr-only">terminée<\/span>/);
-  assert.match(html, /border-l-2 pl-2[^"]*border-amber-500[\s\S]*data-etat-serie="terminee-doree"[^>]*text-amber-700[^>]*>Série 2<svg[^>]*lucide-check[\s\S]*?<\/svg><span class="sr-only">terminée, charge la plus lourde<\/span>/);
-  assert.match(html, /data-etat-serie="incomplete"[^>]*text-muted-foreground[^>]*>Série 3<span[^>]*>· à compléter<\/span>/);
+  assert.equal(html.split("grid-cols-[2rem_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)]").length - 1, 3);
+  assert.ok(!html.includes("border-l-2"), "aucun liseré latéral");
+  assert.match(html, /data-serie-cadre="1" class="group[^"]*rounded-control border[^"]*border-emerald-500\/50 bg-emerald-500\/10"/);
+  assert.match(html, /data-serie-cadre="2" class="group[^"]*rounded-control border[^"]*border-amber-400\/60 bg-amber-400\/10"/);
+  assert.match(html, /data-serie-cadre="3" class="group[^"]*rounded-control border[^"]*border-border\/60"/);
+  assert.match(html, /data-etat-serie="terminee"[^>]*text-emerald-700[^>]*><span class="sr-only">Série <\/span>1<svg[^>]*lucide-check[\s\S]*?<\/svg><span class="sr-only">terminée<\/span>/);
+  assert.match(html, /data-etat-serie="terminee-doree"[^>]*text-amber-700[^>]*><span class="sr-only">Série <\/span>2<svg[^>]*lucide-check[\s\S]*?<\/svg><span class="sr-only">terminée, charge la plus lourde<\/span>/);
+  assert.ok(!/>Série \d/.test(html.replace(/<span class="sr-only">Série <\/span>/g, "")), "« Série » n'est jamais visible");
   assert.equal(html.split("terminee-doree").length - 1, 1, "une seule série dorée");
   assert.ok(html.includes("motion-reduce:transition-none"), "la transition de couleur s'efface sur demande");
 });
 
-test("B3. aucune information perdue : prescription, dernières perfs, placeholders, RPE, commentaire", () => {
-  const html = carte(exercice({ tempo: "3-1-1", recommendedLoad: "80 kg" }), saisie([["", "", ""], ["", "", ""], ["", "", ""]]), null);
-  for (const texte of ["3 séries", "5 reps", "de repos", "tempo 3-1-1", "charge conseillée 80 kg", "RPE cible 8", "Retour élève", "Dernières perfs : 75", "Commentaire exercice (optionnel)"]) {
-    assert.ok(html.includes(texte), texte);
-  }
-  assert.equal(html.split('aria-label="RPE série').length - 1, 3, "un RPE par série");
+test("B3. résumé : SEULEMENT ce que les séries n'affichent pas ; rien de perdu ailleurs", () => {
+  const ex = exercice({ tempo: "3-1-1", recommendedLoad: "80 kg" });
+  const html = carte(ex, saisie([["", "", ""], ["", "", ""], ["", "", ""]]), null);
+  const resume = html.match(/data-guide="seance-prescription"[^>]*>([^<]*)</)?.[1] ?? "";
+  assert.equal(resume, "3 min de repos · tempo 3-1-1", `résumé lu : « ${resume} »`);
+  // Ce qui a quitté le résumé est porté par CHAQUE série.
+  assert.equal(html.split('placeholder="Charge (80 kg)"').length - 1, 3, "charge conseillée sur chaque série");
+  assert.equal(html.split('placeholder="Reps (5)"').length - 1, 3, "répétitions prescrites sur chaque série");
+  assert.equal(html.split('placeholder="RPE 8"').length - 1, 3, "RPE cible sur chaque série");
+  for (const texte of ["Retour élève", "Dernières perfs : 75", "Commentaire exercice (optionnel)"]) assert.ok(html.includes(texte), texte);
   assert.ok(!/value="80 kg"/.test(html), "la charge conseillée reste un placeholder, jamais une valeur");
+});
+
+test("B4. ce que les séries ne montrent pas reste au résumé (recommandation, séries manquantes)", () => {
+  const ex = exercice({ recommendedLoad: "80 kg" });
+  // Progression automatique : les séries montrent « Reco … » — la charge conseillée et les reps restent au-dessus.
+  const avecReco = propre(renderToString(createElement(ExerciseFeedbackCard, {
+    exercise: ex, index: 0, feedback: saisie([["", "", ""], ["", "", ""], ["", "", ""]]), onSetChange: () => {}, onCommentChange: () => {},
+    indicateurs: { recommandation: { chargeKg: 82.5, reps: 5 }, unite: "totale" } as never,
+  })));
+  const resume = avecReco.match(/data-guide="seance-prescription"[^>]*>([^<]*)</)?.[1] ?? "";
+  assert.ok(resume.includes("charge conseillée 80 kg") && resume.includes("5 reps"), `résumé lu : « ${resume} »`);
+  // Moins de lignes que de séries prescrites : le nombre reste dit.
+  const partiel = carte(ex, saisie([["", "", ""]]), null);
+  assert.ok((partiel.match(/data-guide="seance-prescription"[^>]*>([^<]*)</)?.[1] ?? "").startsWith("3 séries"));
+});
+
+test("B5. message explicite sous une série grise — masqué pendant la saisie de CETTE série", () => {
+  const html = propre(renderToString(createElement(ExerciseFeedbackCard, {
+    exercise: exercice(), index: 0, feedback: saisie([["machine 40", "8", ""], ["80", "5", ""]]), onSetChange: () => {}, onCommentChange: () => {},
+    etatsSeries: ["incomplete", "terminee"], motifsSeries: ["la charge doit être un nombre de kilos (ex. 82,5 ou 24 kg / haltère)", null],
+  })));
+  assert.match(html, /<p data-motif-serie="1" class="[^"]*group-focus-within:hidden">La charge doit être un nombre de kilos \(ex\. 82,5 ou 24 kg \/ haltère\)\.<\/p>/);
+  assert.ok(!html.includes('data-motif-serie="2"'), "aucun message sur une série terminée");
+});
+
+test("B6. « Importer », « Filmer » et le remplacement sur UNE ligne ; libellés courts sur téléphone, complets pour les lecteurs d'écran", () => {
+  const html = propre(renderToString(createElement(ExerciseFeedbackCard, {
+    exercise: exercice(), index: 0, feedback: saisie([["", "", ""]]), onSetChange: () => {}, onCommentChange: () => {},
+    studentId: "e", videoPath: null, onVideoChange: () => {}, onSubstituteChange: () => {},
+  })));
+  const ligne = html.match(/<div class="flex flex-wrap items-center gap-2"><input type="file"[\s\S]*?<\/div><p/)?.[0] ?? "";
+  assert.ok(ligne.includes("Importer une vidéo"), "importer dans la ligne");
+  assert.ok(ligne.includes('data-guide="seance-remplacement"') && ligne.includes("Exercice indisponible"), "remplacement dans la même ligne");
+  assert.match(ligne, /<span aria-hidden="true" class="sm:hidden">Importer<\/span><span class="sr-only sm:not-sr-only">Importer une vidéo<\/span>/);
+  assert.match(ligne, /<span aria-hidden="true" class="sm:hidden">Remplacer<\/span><span class="sr-only sm:not-sr-only">Exercice indisponible<\/span>/);
+  // Sans champ vidéo (chemin sans compte), le remplacement reste monté seul, comme avant.
+  const seul = propre(renderToString(createElement(ExerciseFeedbackCard, {
+    exercise: exercice(), index: 0, feedback: saisie([["", "", ""]]), onSetChange: () => {}, onCommentChange: () => {}, onSubstituteChange: () => {},
+  })));
+  assert.ok(seul.includes("Exercice indisponible") && !seul.includes("Importer une vidéo"));
 });
 
 /* ═══ C. PARCOURS ═══ */
@@ -224,6 +274,13 @@ test("C3. le rail : une carte cardio rend prescription ET formulaire ; flèche �
   assert.ok(rail.includes("prefers-reduced-motion: reduce") && rail.includes('reduit ? "auto" : "smooth"'));
   assert.ok(rail.includes("Suivant") && rail.includes("ChevronRight") && rail.includes('aria-label={precedent ? "Carte précédente" : "Carte suivante"}'));
   assert.ok(rail.includes("carteActive.contains(document.activeElement)"), "le saut attend la sortie du champ actif");
+  // Retour de contrôle du 01/01/2027 : plus de liseré de 4 px, la couleur du bloc atténuée fait le tour de la carte.
+  assert.ok(!rail.includes("border-l-4") && rail.includes("rounded-card border ${bordureCarte(carte)}"));
+  assert.ok(/border-purple-500\/25/.test(rail) && /border-blue-500\/25/.test(rail), "couleur du bloc à 25 %");
+  // Aucun zoom au double toucher sur le parcours ni sur le formulaire ; le pincement reste possible.
+  assert.ok(rail.includes("touch-manipulation"));
+  assert.ok(sansCommentaires(lire("components/student/SessionFeedbackSection.tsx")).includes("max-w-3xl touch-manipulation"));
+  assert.ok(!lire("app/layout.tsx").includes("maximumScale") && !lire("app/layout.tsx").includes("userScalable"), "le zoom de l'utilisateur n'est jamais bloqué");
 });
 
 /* ═══ D. CARDIO ═══ */
@@ -296,6 +353,26 @@ test("D7. formulaire : valeurs préremplies dans les champs, signalées, RPE fac
     blockId: "c1", blockLabel: "Footing", prescribed: PRESCRIT, draft: { ...emptyCardioBlockDraft(), minutes: "30", distanceKm: "6" }, error: null, onChange: () => {},
   })));
   assert.ok(!saisi.includes("data-cardio-prerempli") && !saisi.includes("italic"), "une saisie réelle n'est jamais grisée");
+});
+
+test("D8. carte cardio du parcours : un seul titre (celui du bandeau), un seul cadre", () => {
+  const section = sansCommentaires(lire("components/student/SessionFeedbackSection.tsx"));
+  assert.ok(section.includes("reglagesZones={reglagesZonesEleve} dansParcours />"), "prescription rendue sans son titre ni son cadre");
+  assert.ok(/onChange=\{\(next\) => patchBlockDraft\(block\.id, next\)\}\s*dansParcours/.test(section), "formulaire sans rappel du nom du bloc");
+  const formulaire = propre(renderToString(createElement(CardioBlockFeedbackForm, {
+    blockId: "c1", blockLabel: "Bloc 1 — Échauffement", prescribed: PRESCRIT, draft: emptyCardioBlockDraft(), error: null, onChange: () => {}, dansParcours: true,
+  })));
+  assert.ok(!formulaire.includes("Bloc 1 — Échauffement") && formulaire.includes("Réalisation du bloc"));
+  const horsParcours = propre(renderToString(createElement(CardioBlockFeedbackForm, {
+    blockId: "c1", blockLabel: "Bloc 1 — Échauffement", prescribed: PRESCRIT, draft: emptyCardioBlockDraft(), error: null, onChange: () => {},
+  })));
+  assert.ok(horsParcours.includes("Bloc 1 — Échauffement"), "hors du parcours, le formulaire est celui d'avant");
+  const vue = vueCardio as unknown as Parameters<typeof StudentCardioBlockCard>[0]["block"];
+  const prescription = propre(renderToString(createElement(StudentCardioBlockCard, { block: vue, dansParcours: true })));
+  assert.ok(prescription.includes('data-guide="seance-carte-cardio"'), "l'ancre de visite guidée reste posée");
+  assert.ok(!prescription.includes("<h2") && !prescription.includes("border-l-4") && !prescription.includes("rounded-card"), "ni second titre, ni second cadre");
+  const autonome = propre(renderToString(createElement(StudentCardioBlockCard, { block: vue })));
+  assert.ok(autonome.includes("<h2") && autonome.includes("border-l-4"), "hors du parcours, la carte est celle d'avant");
 });
 
 /* ═══ F. DÉCISIONS DU 01/01/2027 : OR PAR UNITÉ, ASSISTANCE, POIDS DU CORPS, COHÉRENCE ═══ */

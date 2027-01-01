@@ -275,9 +275,13 @@ await (async () => {
     // le clavier `numeric` d'iOS n'expose ni point ni virgule, ce qui rendait
     // le demi-point insaisissable au doigt.
     assert.equal(html.split('inputMode="decimal"').length - 1, 3, "clavier décimal sur chaque RPE de série");
-    assert.equal(html.split("RPE cible").length - 1, 1, "mention « RPE cible : 8-8-9 » affichée une fois dans l'en-tête");
-    // Séquence appliquée par index dans les placeholders.
-    assert.ok(html.includes('placeholder="RPE 8"') && html.includes('placeholder="RPE 9"'));
+    // ⚠️ ADAPTÉ AU LOT R6, retour de contrôle du 01/01/2027 : le résumé sous le titre ne répète plus ce que les séries affichent déjà (placeholders).
+    // Avant : « RPE cible 8-8-9 » une fois dans l'en-tête. Désormais la
+    // séquence se lit série par série, et n'est plus répétée au-dessus.
+    assert.equal(html.split("RPE cible").length - 1, 0, "RPE cible non répété : chaque série le montre");
+    // Séquence appliquée par index dans les placeholders : 8, 8, puis 9.
+    assert.equal(html.split('placeholder="RPE 8"').length - 1, 2, "séries 1 et 2 : RPE 8");
+    assert.equal(html.split('placeholder="RPE 9"').length - 1, 1, "série 3 : RPE 9");
   });
 })();
 

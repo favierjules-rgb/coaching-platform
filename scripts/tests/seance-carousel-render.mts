@@ -187,6 +187,8 @@ type Harnais = {
   scrollYPage: () => number;
   lisere: () => {
     largeurCarte: string;
+    largeurHaut: string;
+    couleurHaut: string;
     couleurCarte: string;
     largeurBandeau: string;
     hauteurCarte: number;
@@ -307,7 +309,11 @@ console.log("\n── Mesuré dans Chromium (mobile 390 × 844) ──");
     assert.ok(carte, "carte 0 introuvable");
     assert.equal(carte.kind, "exercice");
     assert.ok(contient(carte.texte, "Tirage horizontal"), "le nom de l'exercice");
-    assert.ok(contient(carte.texte, "2 séries"), "la prescription");
+    // ⚠️ ADAPTÉ AU LOT R6, retour de contrôle du 01/01/2027 : « 2 séries »,
+    // les répétitions, la charge conseillée et le RPE cible sont portés par
+    // les lignes de série (placeholders), plus par le résumé.
+    assert.ok(contient(carte.texte, "de repos") && contient(carte.texte, "tempo 2-0-X-1"), "la prescription");
+    assert.ok(!contient(carte.texte, "2 séries"), "le nombre de séries se lit aux lignes");
     assert.ok(contient(carte.texte, "Retour élève"), "le bloc de saisie");
     // Charge / Reps / RPE pour chacune des 2 séries.
     const charges = carte.placeholders.filter((p) => p.startsWith("Charge"));
@@ -357,7 +363,12 @@ console.log("\n── Mesuré dans Chromium (mobile 390 × 844) ──");
     // ⚠️ ADAPTÉ AU LOT R6 : une seule carte pour le bloc cardio (7 → 6 cartes).
     assert.equal(liseres.length, 6);
     for (const [index, l] of liseres.entries()) {
-      assert.equal(l.largeurCarte, "4px", `carte ${index} : la bordure gauche doit être portée par la carte`);
+      // ⚠️ ADAPTÉ AU LOT R6, retour de contrôle du 01/01/2027 : plus de liseré
+      // gauche de 4 px — la couleur du bloc, atténuée, fait le TOUR de la
+      // carte (1 px, même couleur en haut et à gauche).
+      assert.equal(l.largeurCarte, "1px", `carte ${index} : plus de liseré épais à gauche`);
+      assert.equal(l.largeurHaut, "1px", `carte ${index} : le cadre fait le tour de la carte`);
+      assert.equal(l.couleurHaut, l.couleurCarte, `carte ${index} : même couleur sur tout le tour`);
       assert.equal(l.largeurBandeau, "0px", `carte ${index} : le bandeau ne doit plus porter de bordure gauche`);
       assert.ok(
         l.hauteurCarte > l.hauteurBandeau * 2,

@@ -40,6 +40,13 @@ interface ExerciseSubstitutionPickerProps {
   onChoose: (option: ExerciseSubstituteOption) => void;
   onReset: () => void;
   chargerRemplacants?: ChargeurRemplacants;
+  /**
+   * Lot R6 — monté DANS la ligne des actions de séance (à côté d'« Importer »
+   * et « Filmer ») : le bouton fermé perd sa marge et prend un libellé court
+   * sur téléphone ; ouvert, remplacé ou sans remplaçant possible, le contenu
+   * occupe toute la largeur de la ligne.
+   */
+  dansLigne?: boolean;
 }
 
 export function ExerciseSubstitutionPicker({
@@ -48,7 +55,11 @@ export function ExerciseSubstitutionPicker({
   onChoose,
   onReset,
   chargerRemplacants = chargeurParDefaut,
+  dansLigne = false,
 }: ExerciseSubstitutionPickerProps) {
+  // Lot R6 : dans la ligne d'actions, aucune marge ; tout contenu autre que le
+  // bouton fermé passe sur sa propre ligne, pleine largeur.
+  const marge = dansLigne ? "basis-full" : "mt-3";
   const [ouvert, setOuvert] = useState(false);
   const [chargement, setChargement] = useState(false);
   const [options, setOptions] = useState<ExerciseSubstituteOption[] | null>(null);
@@ -58,7 +69,7 @@ export function ExerciseSubstitutionPicker({
   // nulle part.
   if (!libraryExerciseId) {
     return (
-      <p className="mt-3 text-xs leading-snug text-muted-foreground/70">
+      <p className={`${marge} text-xs leading-snug text-muted-foreground/70`}>
         Aucun remplacement possible pour cet exercice : préviens ton coach si la machine est prise.
       </p>
     );
@@ -79,7 +90,7 @@ export function ExerciseSubstitutionPicker({
 
   if (substitute) {
     return (
-      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-panel border border-primary/40 bg-primary/5 px-3 py-2">
+      <div className={`${marge} flex flex-wrap items-center gap-2 rounded-panel border border-primary/40 bg-primary/5 px-3 py-2`}>
         <Repeat2 size={14} className="flex-shrink-0 text-primary" aria-hidden="true" />
         <span className="min-w-0 text-xs leading-snug text-foreground">
           Même structure — séries, répétitions et RPE cible ne bougent pas. Ton coach verra le
@@ -105,16 +116,29 @@ export function ExerciseSubstitutionPicker({
       <button
         type="button"
         onClick={() => void ouvrir()}
-        className="pressable mt-3 flex min-h-11 items-center gap-2 rounded-control border border-border px-3 text-[11px] uppercase tracking-widest text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        className={
+          dansLigne
+            ? "pressable flex min-h-11 items-center gap-1.5 rounded-control border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:gap-2 sm:px-3 sm:text-[11px] sm:uppercase sm:tracking-widest"
+            : "pressable mt-3 flex min-h-11 items-center gap-2 rounded-control border border-border px-3 text-[11px] uppercase tracking-widest text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        }
       >
         <Repeat2 size={13} aria-hidden="true" />
-        Exercice indisponible
+        {dansLigne ? (
+          <>
+            <span aria-hidden="true" className="sm:hidden">
+              Remplacer
+            </span>
+            <span className="sr-only sm:not-sr-only">Exercice indisponible</span>
+          </>
+        ) : (
+          "Exercice indisponible"
+        )}
       </button>
     );
   }
 
   return (
-    <div className="mt-3 rounded-panel border border-border bg-surface-soft/40 p-3">
+    <div className={`${marge} rounded-panel border border-border bg-surface-soft/40 p-3`}>
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <span className="text-xs font-semibold tracking-tight text-foreground">
           Choisis un remplaçant

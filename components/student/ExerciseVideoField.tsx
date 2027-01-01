@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Camera, Loader2, Trash2, Upload, Video } from "lucide-react";
 
 import {
@@ -103,6 +103,12 @@ interface ExerciseVideoFieldProps {
    * `cheminsVideoConnus` dans `construireWorkoutFeedbackPayload`.
    */
   horsLigne?: boolean;
+  /**
+   * Lot R6 — AUTRES ACTIONS DE SÉANCE posées sur la MÊME ligne que
+   * « Importer » et « Filmer » (le remplacement d'exercice, dans la carte).
+   * Rendues telles quelles : ce champ ne les connaît pas et n'y touche pas.
+   */
+  actionsSupplementaires?: ReactNode;
 }
 
 type Etat =
@@ -118,7 +124,13 @@ export function ExerciseVideoField({
   deposer = deposeurParDefaut,
   resoudreUrl = resolveurParDefaut,
   horsLigne = false,
+  actionsSupplementaires = null,
 }: ExerciseVideoFieldProps) {
+  // Hors de la ligne d'ajout (capture en cours, vidéo déjà retenue, hors
+  // ligne), les autres actions gardent leur propre ligne, juste dessous.
+  const autresActions = actionsSupplementaires ? (
+    <div className="mt-2 flex flex-wrap items-center gap-2">{actionsSupplementaires}</div>
+  ) : null;
   const [etat, setEtat] = useState<Etat>({ phase: "repos" });
   const [erreur, setErreur] = useState<string | null>(null);
   /** Aperçu local du fichier tout juste déposé — évite une URL signée inutile. */
@@ -267,6 +279,7 @@ export function ExerciseVideoField({
   if (etat.phase === "capture") {
     const progression = (etat.restant / FEEDBACK_VIDEO_MAX_SECONDS) * 100;
     return (
+      <>
       <div className="mt-3 rounded-panel border border-primary/40 bg-surface-soft/40 p-3">
         <video
           ref={videoDirect}
@@ -303,12 +316,15 @@ export function ExerciseVideoField({
           </button>
         </div>
       </div>
+      {autresActions}
+      </>
     );
   }
 
   /* ── Une vidéo est attachée ─────────────────────────────────────────── */
   if (videoPath) {
     return (
+      <>
       <div className="mt-3 rounded-panel border border-primary/40 bg-primary/5 p-3">
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <Video size={14} className="flex-shrink-0 text-primary" aria-hidden="true" />
@@ -338,6 +354,8 @@ export function ExerciseVideoField({
         )}
         {erreur && <p className="mt-2 text-xs leading-snug text-destructive">{erreur}</p>}
       </div>
+      {autresActions}
+      </>
     );
   }
 
@@ -351,6 +369,7 @@ export function ExerciseVideoField({
         <p className="text-xs leading-snug text-muted-foreground/70">
           Une connexion est nécessaire pour ajouter une vidéo.
         </p>
+        {autresActions}
       </div>
     );
   }
@@ -375,14 +394,27 @@ export function ExerciseVideoField({
           type="button"
           disabled={occupe}
           onClick={() => champFichier.current?.click()}
-          className="pressable flex min-h-11 items-center gap-2 rounded-control border border-border px-3 text-[11px] uppercase tracking-widest text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+          className="pressable flex min-h-11 items-center gap-1.5 rounded-control border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:px-3 sm:text-[11px] sm:uppercase sm:tracking-widest"
         >
           {occupe ? (
             <Loader2 size={13} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
           ) : (
             <Upload size={13} aria-hidden="true" />
           )}
-          {etat.phase === "analyse" ? "Analyse…" : etat.phase === "envoi" ? "Envoi…" : "Importer une vidéo"}
+          {etat.phase === "analyse" ? (
+            "Analyse…"
+          ) : etat.phase === "envoi" ? (
+            "Envoi…"
+          ) : (
+            // Lot R6 : libellé court sur téléphone (trois actions sur une
+            // ligne) ; le libellé complet reste le nom accessible du bouton.
+            <>
+              <span aria-hidden="true" className="sm:hidden">
+                Importer
+              </span>
+              <span className="sr-only sm:not-sr-only">Importer une vidéo</span>
+            </>
+          )}
         </button>
 
         {capture.disponible && (
@@ -390,12 +422,16 @@ export function ExerciseVideoField({
             type="button"
             disabled={occupe}
             onClick={() => void demarrerCapture()}
-            className="pressable flex min-h-11 items-center gap-2 rounded-control border border-border px-3 text-[11px] uppercase tracking-widest text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+            className="pressable flex min-h-11 items-center gap-1.5 rounded-control border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:px-3 sm:text-[11px] sm:uppercase sm:tracking-widest"
           >
             <Camera size={13} aria-hidden="true" />
-            Filmer {FEEDBACK_VIDEO_MAX_SECONDS} s
+            <span aria-hidden="true" className="sm:hidden">
+              Filmer
+            </span>
+            <span className="sr-only sm:not-sr-only">Filmer {FEEDBACK_VIDEO_MAX_SECONDS} s</span>
           </button>
         )}
+        {actionsSupplementaires}
       </div>
 
       <p className="mt-1.5 text-xs leading-snug text-muted-foreground/70">

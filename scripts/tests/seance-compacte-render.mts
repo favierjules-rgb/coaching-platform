@@ -91,6 +91,10 @@ type R6 = {
   couleursBordure: (c: number) => string[];
   geometrieSeries: (c: number) => { uneLigne: boolean; hauteurMin: number; deborde: boolean }[];
   dialogueVideoOuvert: () => boolean;
+  monterCarteActions: (largeur: number) => Promise<void>;
+  ligneActions: () => { libelles: string[]; hauts: number[]; deborde: boolean };
+  actionTactile: () => string;
+  largeurPage: () => { scrollWidth: number; innerWidth: number };
 };
 const appel = <T,>(page: Page, methode: keyof R6, ...args: unknown[]) =>
   page.evaluate(([m, a]) => (window as unknown as { __r6: Record<string, (...x: unknown[]) => unknown> }).__r6[m as string](...(a as unknown[])), [methode, args] as const) as Promise<T>;
@@ -146,10 +150,15 @@ console.log("\n── Téléphone 390 px ──");
     await railSur(page, 1);
   });
 
-  await test("R6-B03 — couleurs CALCULÉES : vert et doré distincts, et distincts du gris d'une série vide", async () => {
+  await test("R6-B03 — couleurs CALCULÉES sur TOUTE la série : cadre et fond verts, dorés, gris distincts", async () => {
     const [vert, dore] = await appel<string[]>(page, "couleursBordure", 0);
     const [gris] = await appel<string[]>(page, "couleursBordure", 2);
     assert.ok(vert && dore && gris && new Set([vert, dore, gris]).size === 3, `lu : vert ${vert}, doré ${dore}, gris ${gris}`);
+    for (const couleurs of [vert, dore]) {
+      const [haut, gauche, fond] = couleurs.split("|");
+      assert.equal(haut, gauche, "même couleur en haut et à gauche : un cadre, pas un liseré");
+      assert.notEqual(fond, "rgba(0, 0, 0, 0)", "la série entière est teintée");
+    }
   });
 
   await test("R6-B04 — saisie décimale : « 82, » ne coche pas, « 82,5 » coche ; un RPE « 8, » ne coche pas", async () => {
@@ -218,6 +227,10 @@ console.log("\n── Téléphone 390 px ──");
     assert.equal(await appel(page, "dialogueVideoOuvert"), true);
   });
 
+  await test("R6-B14 — aucun zoom au double toucher sur le parcours (touch-action: manipulation)", async () => {
+    assert.equal(await appel(page, "actionTactile"), "manipulation");
+  });
+
   await test("R6-B12 — validation finale = règle de la coche : « machine 40 » reste gris et l'envoi est refusé avec son motif", async () => {
     // Le lecteur vidéo ouvert en R6-B08 se ferme d'abord (Échap).
     await page.keyboard.press("Escape");
@@ -229,6 +242,22 @@ console.log("\n── Téléphone 390 px ──");
     const texte = await page.evaluate(() => document.body.innerText);
     assert.ok(texte.includes("Série 1 incomplète — Soulevé de terre : la charge doit être un nombre de kilos"), "le motif nomme la série et l'exercice");
     assert.equal(await champ(page, 2, 0, 0).inputValue(), "machine 40", "la saisie reste intacte, rien n'est corrigé");
+  });
+  await test("R6-B13 — message explicite sous une série grise, masqué pendant la saisie de cette série", async () => {
+    await champ(page, 2, 1, 0).fill("machine 40");
+    const message = carte(page, 2).locator('[data-motif-serie="2"]');
+    assert.equal(await message.isVisible(), false, "masqué tant que l'élève saisit dans la série");
+    await quitterLeChamp(page);
+    assert.equal(await message.isVisible(), true);
+    assert.match(await message.innerText(), /^La charge doit être un nombre de kilos/);
+    await champ(page, 2, 1, 0).fill("");
+    await champ(page, 2, 1, 1).fill("");
+    await quitterLeChamp(page);
+  });
+
+  await test("R6-B16 — séries remplies sur plusieurs cartes : la PAGE ne s'élargit jamais", async () => {
+    const largeur = await appel<{ scrollWidth: number; innerWidth: number }>(page, "largeurPage");
+    assert.ok(largeur.scrollWidth <= largeur.innerWidth + 1, `la page mesure ${largeur.scrollWidth} px pour ${largeur.innerWidth}`);
   });
   await page.context().close();
 }
@@ -244,6 +273,13 @@ console.log("\n── Téléphone étroit 360 px ──");
     }
     const page2 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     assert.ok(page2, "aucun défilement horizontal de la page");
+  });
+  await test("R6-B15 — « Importer », « Filmer » et « Remplacer » sur UNE ligne, sans débordement (carte de 340 px)", async () => {
+    await appel(page, "monterCarteActions", 340);
+    const ligne = await appel<{ libelles: string[]; hauts: number[]; deborde: boolean }>(page, "ligneActions");
+    assert.ok(ligne.libelles.length >= 2 && ligne.libelles.includes("Importer") && ligne.libelles.includes("Remplacer"), `lu : ${JSON.stringify(ligne.libelles)}`);
+    assert.equal(new Set(ligne.hauts).size, 1, `une seule ligne, lu : ${JSON.stringify(ligne.hauts)}`);
+    assert.equal(ligne.deborde, false);
   });
   await page.context().close();
 }
