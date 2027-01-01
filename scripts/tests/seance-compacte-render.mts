@@ -335,6 +335,63 @@ console.log("\n── Tablette 768 px (grille ≥ sm) ──");
   await page.context().close();
 }
 
+console.log("\n── R8 : passage automatique, touche Entrée, défilement vertical ──");
+/** Deux images peintes : le signal que React a rendu et que les effets ont tourné (aucune attente arbitraire). */
+const deuxImages = (page: Page) =>
+  page.evaluate(() => new Promise<void>((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok()))));
+{
+  await test("R8-C1 — UN seul déplacement du rail par transition, même après de nouvelles saisies", async () => {
+    const page = await ouvrir(390);
+    await champ(page, 0, 0, 0).click();
+    await taper(page, "80|5||85|5");
+    await quitterLeChamp(page);
+    await railSur(page, 1);
+    assert.deepEqual(await appel(page, "appels"), ["smooth"], "un déplacement, un seul");
+    // Nouveaux rendus (saisie dans la carte suivante) : aucune nouvelle transition.
+    await champ(page, 1, 0, 0).click();
+    await page.keyboard.type("7");
+    await deuxImages(page);
+    await quitterLeChamp(page);
+    await deuxImages(page);
+    assert.deepEqual(await appel(page, "appels"), ["smooth"], "aucun second déclenchement");
+    assert.equal((await appel<{ scrollLeft: number; offsets: number[] }>(page, "rail")).scrollLeft, (await appel<{ offsets: number[] }>(page, "rail")).offsets[1]);
+    await page.context().close();
+  });
+  await test("R8-C2 — le passage automatique ne fait JAMAIS défiler la page verticalement", async () => {
+    const page = await ouvrir(390);
+    await champ(page, 0, 0, 0).click();
+    await taper(page, "80|5||85|5");
+    // Page défilée par l'élève (le formulaire est plus haut que l'écran).
+    const hauteurs = await page.evaluate(() => [document.documentElement.scrollHeight, window.innerHeight]);
+    assert.ok(hauteurs[0] > hauteurs[1] + 150, `page défilable (${hauteurs.join(" / ")})`);
+    await page.evaluate(() => window.scrollTo(0, 150));
+    const avant = await page.evaluate(() => window.scrollY);
+    assert.equal(avant, 150);
+    await quitterLeChamp(page);
+    await railSur(page, 1);
+    await deuxImages(page);
+    assert.equal(await page.evaluate(() => window.scrollY), avant, "la page n'a pas bougé verticalement");
+    await page.context().close();
+  });
+  await test("R8-C3 — touche Entrée inchangée : soumission native du formulaire (validation de la séance), aucun passage de carte", async () => {
+    const page = await ouvrir(390);
+    await page.evaluate(() => {
+      const f = window as unknown as { __soumissions: number };
+      f.__soumissions = 0;
+      document.addEventListener("submit", () => { f.__soumissions += 1; }, true);
+    });
+    await champ(page, 0, 0, 0).click();
+    await page.keyboard.type("80");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("[role=alert]");
+    assert.equal(await page.evaluate(() => (window as unknown as { __soumissions: number }).__soumissions), 1, "une soumission, comme tout formulaire");
+    assert.match((await page.locator("[role=alert]").allInnerTexts()).join(" "), /Série 1 incomplète — Squat/, "la validation de la séance répond, rien n'est enregistré");
+    assert.deepEqual(await appel(page, "appels"), [], "Entrée ne déplace pas le rail");
+    assert.equal((await appel<{ scrollLeft: number }>(page, "rail")).scrollLeft, 0);
+    await page.context().close();
+  });
+}
+
 console.log("\n── Mouvement réduit ──");
 {
   const page = await ouvrir(390, true);
