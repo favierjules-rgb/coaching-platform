@@ -12,6 +12,7 @@ import { AdminSection, InfoRow, TagList } from "@/components/admin/AdminSection"
 import { RappelsEleveSection } from "@/components/admin/RappelsEleveSection";
 import { ProfilPhysiologiqueSection } from "@/components/admin/physio/ProfilPhysiologiqueSection";
 import { StudentPerformanceSection } from "@/components/admin/StudentPerformanceSection";
+import { RecordsForceSectionCoach } from "@/components/force/RecordsForceSection";
 import { StudentProfilePanel, StudentProfileTabs } from "@/components/admin/StudentProfileTabs";
 import { AssignContentToStudentModal } from "@/components/admin/AssignContentToStudentModal";
 import { CoachNutritionHistory } from "@/components/admin/CoachNutritionHistory";
@@ -1205,6 +1206,16 @@ export default function AdminStudentDetailPage() {
             <h2 className="mb-4 font-heading text-lg font-bold uppercase text-foreground">Performances</h2>
             <StudentPerformanceSection feedback={studentFeedback} studentId={student.id} />
           </div>
+
+          {/* RECORDS DE FORCE (lot R3) — distincts de « Performances » ci-dessus :
+              records SAISIS (1RM, 5RM) et total SBD. Fiche Supabase seulement :
+              une fiche de démonstration n'a pas de records en base. Actions
+              masquées en lecture seule (la RLS reste l'autorité). */}
+          {isSupabaseStudent && (
+            <div className="mb-6">
+              <RecordsForceSectionCoach studentId={student.id} />
+            </div>
+          )}
         </StudentProfilePanel>
 
         <StudentProfilePanel categorie="nutrition" selected={ongletActif}>

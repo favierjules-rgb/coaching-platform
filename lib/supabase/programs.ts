@@ -56,6 +56,7 @@ import { keepCopiesWithActiveAssignment, mergeAssignedStudentIds } from "@/lib/a
 import { isContradictoryProgramMode, resolveProgramProvisioningMode } from "@/lib/program-provisioning";
 import { estRefusAutorisation, RefusAutorisationAffectation } from "@/lib/assignment-refus";
 import { classerErreur } from "@/lib/offline/source-donnees";
+import { depuisColonnes, type ColonnesPrescriptionForce } from "@/lib/force/prescription";
 
 /**
  * Couche d'accès aux programmes Supabase (tables `programs`, `program_weeks`,
@@ -371,6 +372,10 @@ function groupBy<T, K>(items: T[], key: (item: T) => K): Map<K, T[]> {
 /* ─── Row -> AdminProgram (composition) ─── */
 
 function mapExerciseRow(row: WorkoutExerciseRow): AdminExercise {
+  // Prescription d'intensité (lot R4) : clé posée SEULEMENT quand la ligne en
+  // porte une. Avant la migration, `select("*")` ne rend pas ces colonnes et
+  // l'exercice reste exactement celui d'avant.
+  const prescriptionForce = depuisColonnes(row as ColonnesPrescriptionForce);
   return {
     id: row.id,
     order: row.order_index,
@@ -387,6 +392,7 @@ function mapExerciseRow(row: WorkoutExerciseRow): AdminExercise {
     notes: row.notes,
     muscleGroup: row.muscle_group ?? undefined,
     libraryExerciseId: row.exercise_library_id ?? undefined,
+    ...(prescriptionForce ? { prescriptionForce } : {}),
   };
 }
 

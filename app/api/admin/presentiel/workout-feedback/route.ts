@@ -5,7 +5,9 @@ import { requireStaffForStudent } from "@/lib/api/authz";
 import { workoutFeedbackPayloadSchema } from "@/lib/api/schemas/workout-feedback";
 import { parseJsonBody } from "@/lib/api/validate";
 import { controlerContenuRetour } from "@/lib/api/workout-feedback-controles";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { detecterRecordsApresRetour } from "@/lib/supabase/detection-records";
 import { saveWorkoutFeedback } from "@/lib/supabase/workout-feedback";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +53,11 @@ export const dynamic = "force-dynamic";
  *     trigger ne lit même pas ce que l'appelant enverrait.
  *  5. La traçabilité est posée par le trigger, qui ne croit pas davantage le
  *     corps de la requête. Elle n'apparaît donc pas ici — et c'est exprès.
+ *  6. Lot R5 : APRÈS l'enregistrement réussi, la détection des records est
+ *     appelée avec le client d'administration — la fonction SQL est réservée
+ *     à `service_role`. C'est le seul usage de ce client ici : il ne sert ni
+ *     à l'autorisation ni à l'écriture, et ne reçoit que l'identifiant rendu
+ *     par la sauvegarde (contrôlé par T21).
  */
 
 /** ~256 Ko : très large pour une séance, bloque l'abus. Aligné sur la route élève. */
@@ -108,5 +115,13 @@ export async function POST(request: Request) {
   if (!saved) {
     return NextResponse.json({ error: "Enregistrement impossible." }, { status: 500 });
   }
+  // Lot R5 — détection des records, APRÈS l'enregistrement réussi. La
+  // fonction SQL est réservée à `service_role` : c'est le SEUL usage du client
+  // privilégié dans cette route (contrôlé par T21). Il ne sert ni à
+  // l'autorisation ni à l'écriture du retour, faites plus haut avec le client
+  // du coach, sous RLS ; il ne reçoit que l'identifiant rendu par cette
+  // sauvegarde. Idempotente ; un échec n'annule pas l'enregistrement et la
+  // réponse reste exactement celle d'avant.
+  await detecterRecordsApresRetour(createSupabaseAdminClient(), saved.id);
   return NextResponse.json({ feedback: saved });
 }

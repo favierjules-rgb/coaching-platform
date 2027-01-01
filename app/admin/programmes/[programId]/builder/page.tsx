@@ -5,6 +5,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
+import { ApercuChargesFournisseur } from "@/components/admin/force/ApercuChargesEleves";
 import { ProgramBuilderFullscreen, type BuilderData } from "@/components/admin/ProgramBuilderFullscreen";
 import { useAdminData } from "@/hooks/useAdminData";
 import { useSupabaseExerciseLibrary } from "@/hooks/useSupabaseExerciseLibrary";
@@ -208,15 +209,22 @@ export default function ProgramBuilderPage() {
     // key contrôlée par la page : ne change qu'au remplacement explicite du
     // snapshot (sauvegarde réussie via builderRevision) ou au changement de
     // programId. Le builder se réinitialise alors depuis le snapshot frais.
-    <ProgramBuilderFullscreen
-      key={`${activeProgram.id}:${builderRevision}`}
-      program={activeProgram}
-      library={library}
-      onSave={handleSave}
-      desynchronise={desynchronise}
-      onResynchroniser={handleResynchroniser}
-      templates={sessionTemplates.items}
-      onSaveAsTemplate={handleSaveAsTemplate}
-    />
+    // Lot R4 : aperçu des charges calculées pour les élèves concernés par ce
+    // programme (assignés, et propriétaire d'une copie individuelle) — lecture
+    // seule de leurs records, avec les droits du coach.
+    <ApercuChargesFournisseur
+      studentIds={[...activeProgram.assignedStudentIds, ...(activeProgram.ownerStudentId ? [activeProgram.ownerStudentId] : [])]}
+    >
+      <ProgramBuilderFullscreen
+        key={`${activeProgram.id}:${builderRevision}`}
+        program={activeProgram}
+        library={library}
+        onSave={handleSave}
+        desynchronise={desynchronise}
+        onResynchroniser={handleResynchroniser}
+        templates={sessionTemplates.items}
+        onSaveAsTemplate={handleSaveAsTemplate}
+      />
+    </ApercuChargesFournisseur>
   );
 }

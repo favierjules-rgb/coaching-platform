@@ -10,6 +10,7 @@ import { mentionDelaiCoachReplyVideo } from "@/lib/coach-reply-video";
 import { parseAnnotations } from "@/lib/video-annotations";
 import type { CoachReplyVideoEntry } from "@/types";
 import { exerciseGlobalRpeMentions } from "@/lib/previous-performance";
+import { resumePrescriptionFigee } from "@/lib/force/prescription";
 import { formatRpeFr } from "@/lib/rpe";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { getCurrentStudentId } from "@/lib/supabase/current-student";
@@ -176,6 +177,7 @@ export default function HistoriqueRetoursPage() {
                                 {exercice.reps && ` × ${exercice.reps}`}
                                 {exercice.recommendedLoad && ` · ${exercice.recommendedLoad}`}
                                 {exercice.recommendedRpe && ` · RPE cible ${exercice.recommendedRpe}`}
+                                {resumePrescriptionFigee(exercice) && ` · ${resumePrescriptionFigee(exercice)}`}
                               </li>
                             )),
                           )}
@@ -202,6 +204,7 @@ export default function HistoriqueRetoursPage() {
                               {" · série "}
                               {entree.setNumber} : {entree.loadUsed || "—"} × {entree.repsDone || "—"}
                               {entree.rpe != null && ` · RPE ${formatRpeFr(entree.rpe)}`}
+                              {entree.rir != null && ` · RIR ${formatRpeFr(entree.rir)}`}
                               {entree.comment && ` — ${entree.comment}`}
                             </li>
                           ))}

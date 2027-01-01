@@ -187,9 +187,14 @@ await (async () => {
     // Aucune largeur fixe en px sur les champs ; tout est en fractions/min-w-0.
     assert.ok(!/w-\[\d+px\]/.test(sourceCarte), "aucune largeur px figée");
     assert.equal(html.split("min-w-0").length - 1 >= 7, true, "champs et textes rétrécissables");
-    // Mobile : libellé pleine largeur, charge+reps côte à côte, RPE pleine largeur.
-    assert.equal(html.split("grid-cols-2").length - 1, 3);
-    assert.equal(html.split("col-span-2").length - 1, 6, "libellé + RPE en pleine largeur sur mobile, par série");
+    // ⚠️ ADAPTÉ AU LOT R6 (cahier des charges, § 3 : « chaque série possède sa
+    // propre ligne compacte »). Avant R6 : libellé pleine largeur, charge+reps
+    // côte à côte, RPE pleine largeur (grid-cols-2 ×3, col-span-2 ×6).
+    // Mobile R6 : UNE ligne par série — libellé, charge, reps, RPE — et plus
+    // aucune cellule étirée sur deux colonnes.
+    assert.equal(html.split('grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]').length - 1, 3, "une grille d'une ligne par série");
+    assert.equal(html.split("grid-cols-2").length - 1, 0, "plus de grille mobile sur deux colonnes");
+    assert.equal(html.split("col-span-2").length - 1, 0, "aucune cellule en pleine largeur sur mobile");
   });
 
   await test("16-18. tablette et desktop (768/1024/1440) : colonne principale et grille 4 colonnes", () => {

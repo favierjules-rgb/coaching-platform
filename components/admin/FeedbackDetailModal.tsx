@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { CheckCircle, Eye, Repeat2, Video } from "lucide-react";
 
 import { TextareaField } from "@/components/admin/AdminFormFields";
+import { RecordsDetectesRetour } from "@/components/force/RecordsDetectesRetour";
 import { CoachReplyVideoField } from "@/components/admin/CoachReplyVideoField";
 import { Modal, PrimaryButton } from "@/components/admin/Modal";
 import { StatusBadge, feedbackStatusTone } from "@/components/admin/StatusBadge";
@@ -22,6 +23,8 @@ import {
 } from "@/lib/indicateurs-progression";
 import { exerciseGlobalRpeMentions } from "@/lib/previous-performance";
 import { formatRpeFr } from "@/lib/rpe";
+import { nomsDesExercicesDuRetour } from "@/lib/force/detection";
+import { isUuid } from "@/lib/uuid";
 import { parseAnnotations, type Annotation } from "@/lib/video-annotations";
 import type { AdminStudent, AdminStudentFeedback } from "@/types";
 
@@ -305,6 +308,16 @@ export function FeedbackDetailModal({
                 {!feedback.programId && (
                   <p className="text-xs text-muted-foreground">Programme non lié</p>
                 )}
+                {/* Lot R5 : records détectés depuis ce retour (lecture seule,
+                    droits du coach). Rien n'est rendu s'il n'y en a aucun. */}
+                {isUuid(feedback.id) && student && (
+                  <RecordsDetectesRetour
+                    workoutFeedbackId={feedback.id}
+                    noms={nomsDesExercicesDuRetour(feedback)}
+                    lienProfil={`/admin/eleves/${student.id}`}
+                    libelleLien="Voir les records de l'élève"
+                  />
+                )}
               </>
             )}
             {feedback.rpe !== null && (
@@ -408,6 +421,8 @@ export function FeedbackDetailModal({
                           )}
                         </span>
                         {entry.rpe !== null && <span className="text-muted-foreground">RPE {formatRpeFr(entry.rpe)}</span>}
+                        {/* RIR RÉALISÉ (lot R4) — affiché seulement s'il a été saisi. */}
+                        {entry.rir != null && <span className="text-muted-foreground">RIR réalisé {formatRpeFr(entry.rir)}</span>}
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                         <span>

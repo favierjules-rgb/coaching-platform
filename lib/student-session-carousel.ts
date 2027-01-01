@@ -9,8 +9,8 @@
  * faisant glisser son doigt. Rien d'autre.
  *
  *   bloc musculation de 3 exercices  →  3 cartes
- *   bloc cardio                      →  2 cartes : la prescription, puis
- *                                       la validation du bloc
+ *   bloc cardio                      →  1 carte : la prescription ET la
+ *                                       réalisation du bloc (lot R6)
  *   bloc de repos / bloc vide        →  0 carte
  *
  * Il ne trie RIEN : l'ordre des blocs a déjà été arrêté en amont, et le
@@ -58,8 +58,7 @@ export type CarteSeance =
       /** Numéro d'affichage 0-based sur TOUTE la séance (01, 02, 03…). */
       indexGlobal: number;
     })
-  | (CarteSeanceBase & { kind: "cardio"; view: StudentCardioBlockView })
-  | (CarteSeanceBase & { kind: "cardio-validation"; view: StudentCardioBlockView });
+  | (CarteSeanceBase & { kind: "cardio"; view: StudentCardioBlockView });
 
 /**
  * Aplatit les blocs en cartes, dans l'ordre du parcours.
@@ -101,24 +100,18 @@ export function aplatirEnCartes(blocks: readonly StudentSessionBlockView[]): Car
       return;
     }
 
-    // ── BLOC CARDIO : DEUX CARTES, JAMAIS UNE ────────────────────────────
-    // La validation du bloc cardio appartient au parcours horizontal, elle
-    // n'est plus rendue sous la totalité de la séance. C'est une vraie
-    // carte : on l'atteint en glissant, comme n'importe quel exercice.
+    // ── BLOC CARDIO : UNE SEULE CARTE (lot R6) ───────────────────────────
+    // ⚠️ Jusqu'au lot R5, un bloc cardio donnait deux cartes : la
+    // prescription, puis une carte de validation séparée. Le cahier des
+    // charges R6 exige UNE carte compacte par exercice cardio, sans seconde
+    // carte de validation : la carte porte la prescription et, dessous, le
+    // formulaire de réalisation du bloc (même formulaire, même brouillon).
     cartes.push({
       ...base,
       kind: "cardio",
-      cleCarte: `${block.id}:prescription`,
+      cleCarte: `${block.id}:cardio`,
       positionDansBloc: 1,
-      totalDansBloc: 2,
-      view: block,
-    });
-    cartes.push({
-      ...base,
-      kind: "cardio-validation",
-      cleCarte: `${block.id}:validation`,
-      positionDansBloc: 2,
-      totalDansBloc: 2,
+      totalDansBloc: 1,
       view: block,
     });
   });
@@ -127,9 +120,17 @@ export function aplatirEnCartes(blocks: readonly StudentSessionBlockView[]): Car
 }
 
 /** Catégorie affichée dans le bandeau et dans l'indicateur. */
-export function categorieCarte(carte: CarteSeance): "MUSCULATION" | "CARDIO" | "VALIDATION" {
-  if (carte.kind === "exercice") return "MUSCULATION";
-  return carte.kind === "cardio-validation" ? "VALIDATION" : "CARDIO";
+export function categorieCarte(carte: CarteSeance): "MUSCULATION" | "CARDIO" {
+  switch (carte.kind) {
+    case "exercice":
+      return "MUSCULATION";
+    case "cardio":
+      return "CARDIO";
+    default: {
+      const jamais: never = carte;
+      return jamais;
+    }
+  }
 }
 
 /**
@@ -143,4 +144,26 @@ export function libelleCarte(carte: CarteSeance): { bloc: string; position: stri
     bloc: `Bloc ${carte.blocNumero} · ${categorieCarte(carte)}`,
     position: `${carte.positionDansBloc} / ${carte.totalDansBloc}`,
   };
+}
+
+/**
+ * PASSAGE AUTOMATIQUE À LA CARTE SUIVANTE (lot R4).
+ *
+ * La carte active est un exercice dont TOUTES les séries viennent d'être
+ * terminées (il entre dans `apres` sans être dans `avant`) : la carte suivante
+ * est rendue. Sinon `null` — exercice déjà terminé avant (une restauration de
+ * brouillon ne fait jamais défiler), carte qui n'est pas un exercice, ou
+ * dernière carte. Une série redevenue incomplète ne fait jamais reculer.
+ */
+export function carteSuivanteApresTerminaison(entree: {
+  readonly cartes: readonly CarteSeance[];
+  readonly actif: number;
+  readonly avant: ReadonlySet<string>;
+  readonly apres: ReadonlySet<string>;
+}): number | null {
+  const carte = entree.cartes[entree.actif];
+  if (!carte || carte.kind !== "exercice") return null;
+  const id = carte.exercise.id;
+  if (!entree.apres.has(id) || entree.avant.has(id)) return null;
+  return entree.actif + 1 < entree.cartes.length ? entree.actif + 1 : null;
 }

@@ -27,6 +27,9 @@ import {
   getWorkoutFeedbackForStudent,
 } from "@/lib/supabase/workout-feedback";
 import { toEleveWorkoutSession } from "@/lib/training-schedule";
+import { seanceAvecPourcentage, type RecordsPourPrescription } from "@/lib/force/prescription-seance";
+import { lireRecordsEleve } from "@/lib/supabase/records-force";
+import { orderedStrengthExercises, orderedStudentSessionBlocks } from "@/lib/student-session-blocks";
 import type { AdminStudentFeedback, ExerciseSubstituteOption } from "@/types";
 import type { TypeAcces } from "@/lib/offline/schema";
 
@@ -285,6 +288,19 @@ export function useSeanceHorsLigne(sessionId: string): ResultatSeance {
         remplacantsCharges = false;
       }
 
+      // Lot R4 : les records ne sont lus que si la séance contient une
+      // intensité en pourcentage. Une lecture échouée est NOMMÉE dans le
+      // snapshot, elle ne l'empêche pas : la séance reste utilisable, seule la
+      // charge calculée manquera.
+      let recordsForce: RecordsPourPrescription | undefined;
+      if (studentId && seanceAvecPourcentage(orderedStrengthExercises(orderedStudentSessionBlocks(seance)))) {
+        const lecture = await lireRecordsEleve(client, studentId);
+        recordsForce =
+          lecture.etat === "disponible"
+            ? { etat: "disponibles", entrees: lecture.entrees }
+            : { etat: "indisponibles", raison: lecture.message };
+      }
+
       const assemblage = assemblerSnapshot({
         studentId: studentId ? charge(studentId) : manque("identité élève absente"),
         session: charge(seance),
@@ -294,7 +310,7 @@ export function useSeanceHorsLigne(sessionId: string): ResultatSeance {
         historique: historique ? charge(historique) : manque("historique non chargé"),
         remplacants: remplacantsCharges ? charge(remplacants) : manque("remplaçants non chargés"),
         accessType: charge(accessType),
-      });
+      }, recordsForce ? { recordsForce } : {});
 
       let cacheIndisponible = false;
       if (assemblage.ok && identite) {
@@ -332,6 +348,7 @@ export function useSeanceHorsLigne(sessionId: string): ResultatSeance {
                 historique: historique ?? [],
                 remplacants,
                 accessType,
+                ...(recordsForce ? { recordsForce } : {}),
               },
           identite: identite ? { ...identite, studentId } : null,
           businessDate: aujourdhui,

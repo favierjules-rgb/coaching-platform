@@ -147,7 +147,11 @@
     "20261219090000_perf_lot2_h_court_circuit_admin.sql",
     "20261219100000_perf_lot2_e_ensembles_eleve.sql",
     "20261219110000_perf_lot2_b_affectations_documents.sql",
-    "20261220090000_perf_lot2_p67_predicats_aplatis_chemin_admin.sql"
+    "20261220090000_perf_lot2_p67_predicats_aplatis_chemin_admin.sql",
+    "20261231120000_force_records_eleve_et_rir_realise.sql",
+    "20261231130000_force_mouvements_sbd.sql",
+    "20261231140000_force_prescription_intensite.sql",
+    "20261231150000_force_detection_records.sql"
   ],
   "garanties_de_contenu": {
     "insert_de_donnees_metier": 0,

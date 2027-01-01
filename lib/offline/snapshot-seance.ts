@@ -7,6 +7,7 @@ import type {
 
 import type { TypeAcces } from "@/lib/offline/schema";
 import { dateMetier } from "@/lib/offline/seance-du-jour";
+import type { RecordsPourPrescription } from "@/lib/force/prescription-seance";
 
 /**
  * HORS LIGNE — LE SNAPSHOT DE LA SÉANCE.
@@ -86,6 +87,15 @@ export interface ContenuSnapshot {
   remplacants: Record<string, ExerciseSubstituteOption[]>;
   /** Type d'accès — AFFICHAGE du menu uniquement (voir `schema.ts`). */
   accessType: TypeAcces | null;
+  /**
+   * Records de l'élève pour les charges prescrites en pourcentage (lot R4).
+   *
+   * ⚠️ FACULTATIF, ET C'EST VOULU. Présent seulement si la séance contient
+   * un pourcentage ; absent de tous les snapshots antérieurs au lot R4. Son
+   * absence ne bloque jamais la séance : l'écran dit seulement que la
+   * charge ne peut pas être calculée sur cet appareil.
+   */
+  recordsForce?: RecordsPourPrescription;
 }
 
 /**
@@ -161,7 +171,15 @@ export interface EntreeAssemblage {
  * écrire sans » est exactement le raisonnement qui produit une séance
  * inutilisable en salle.
  */
-export function assemblerSnapshot(entree: EntreeAssemblage): ResultatAssemblage {
+export function assemblerSnapshot(
+  entree: EntreeAssemblage,
+  /**
+   * Compléments FACULTATIFS (lot R4) — hors de `entree`, dont chaque part est
+   * obligatoire. Une lecture de records échouée ne doit pas empêcher d'écrire
+   * une séance complète.
+   */
+  complements: { recordsForce?: RecordsPourPrescription } = {},
+): ResultatAssemblage {
   const manques: string[] = [];
   for (const [nom, part] of Object.entries(entree) as [string, PartCharge<unknown>][]) {
     if (!part.ok) manques.push(`${nom} : ${part.raison}`);
@@ -193,6 +211,7 @@ export function assemblerSnapshot(entree: EntreeAssemblage): ResultatAssemblage 
       historique: valeur(entree.historique),
       remplacants: valeur(entree.remplacants),
       accessType: valeur(entree.accessType),
+      ...(complements.recordsForce ? { recordsForce: complements.recordsForce } : {}),
     },
   };
 }

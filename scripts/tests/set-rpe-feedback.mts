@@ -420,7 +420,9 @@ await (async () => {
     assert.equal(html.split('inputMode="numeric"').length - 1, 0, "plus aucun clavier entier sur un RPE");
     assert.equal(html.split("aria-label").length - 1, 3, "chaque RPE de série est étiqueté");
     assert.ok(html.includes('value="5"'), "la saisie RPE est un état contrôlé");
-    assert.equal(html.split("grid-cols-2").length - 1, 3, "grille mobile charge+reps côte à côte, par série (refonte apple-ui)");
+    // ⚠️ ADAPTÉ AU LOT R6 (« chaque série possède sa propre ligne compacte ») :
+    // avant R6, grille mobile charge+reps côte à côte (grid-cols-2 ×3).
+    assert.equal(html.split('grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]').length - 1, 3, "une ligne compacte par série, RPE compris (lot R6)");
     assert.ok(!html.includes("<select"), "plus de sélecteur RPE d'exercice : la saisie vit par série");
   });
 

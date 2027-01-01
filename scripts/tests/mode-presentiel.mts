@@ -337,7 +337,7 @@ await test("T7 — le présentiel transmet TOUT ce que transmet la séance de l'
   assert.ok(eleve.size >= 8, `le montage élève n'a pas été lu correctement : ${[...eleve]}`);
 
   /*
-   * ⚠️ QUATRE PROPRIÉTÉS SONT ABSENTES EXPRÈS, ET C'EST NOMMÉ ICI PLUTÔT
+   * ⚠️ CINQ PROPRIÉTÉS SONT ABSENTES EXPRÈS, ET C'EST NOMMÉ ICI PLUTÔT
    * QUE PASSÉ SOUS SILENCE :
    *
    *   · `businessDate`   — la date métier vient du parcours HORS LIGNE de
@@ -352,6 +352,10 @@ await test("T7 — le présentiel transmet TOUT ce que transmet la séance de l'
    *   · `progressionActivePourExercice` — le réglage de progression du
    *     programme. Absent, les indicateurs sont OFF ; la saisie, elle, est
    *     entière.
+   *   · `recordsForce` (lot R4, ajouté le 31/12/2026) — les records servis par
+   *     le parcours élève, y compris depuis le snapshot hors ligne. Absents, la
+   *     section les lit elle-même en ligne (`useRecordsPrescription`, avec les
+   *     droits RLS du coach) dès qu'un exercice est prescrit en pourcentage.
    *
    * Si l'une d'elles devient nécessaire, ce test le dira en échouant sur la
    * liste ci-dessous, pas en laissant filer un oubli.
@@ -361,6 +365,7 @@ await test("T7 — le présentiel transmet TOUT ce que transmet la séance de l'
     "cheminsVideoConnus",
     "chargerRemplacants",
     "progressionActivePourExercice",
+    "recordsForce",
   ]);
   const manquantes = [...eleve].filter((p) => !presentiel.has(p) && !absencesAssumees.has(p));
   assert.deepEqual(manquantes, [], `propriétés oubliées en présentiel : ${manquantes.join(", ")}`);
@@ -756,9 +761,47 @@ await test("T21 — aucun droit n'est créé, ni emprunté à l'espace élève",
     routeP.includes("createSupabaseServerClient()"),
     "l'écriture doit passer par le client de l'utilisateur, donc sous RLS",
   );
+  /*
+   * ⚠️ RÉVISÉ LE 31/12/2026 — LOT R5, OPTION A VALIDÉE PAR LE PROPRIÉTAIRE
+   * (raison écrite). La détection des records (`detecter_records_retour`) est
+   * réservée à `service_role` : la requête présentielle doit donc l'appeler
+   * avec le client d'administration. L'ancienne assertion (« aucune occurrence
+   * de createSupabaseAdminClient ») est remplacée par une assertion plus
+   * étroite que l'absence pure, mais qui garde l'intention de T21 : aucune
+   * AUTORISATION ni aucune ÉCRITURE du retour ne passe par le client
+   * privilégié. Il apparaît une seule fois, dans la seule ligne de détection,
+   * après le refus d'un enregistrement manqué, et ne reçoit que l'identifiant
+   * rendu par la sauvegarde faite sous RLS.
+   */
+  assert.ok(!routeP.includes("ServiceRole"), "jamais de clé de service manipulée dans la route");
+  assert.equal(
+    routeP.split('import { createSupabaseAdminClient } from "@/lib/supabase/admin";').length - 1,
+    1,
+    "le client privilégié est importé une seule fois",
+  );
+  const DETECTION = "await detecterRecordsApresRetour(createSupabaseAdminClient(), saved.id);";
+  assert.equal(
+    routeP.split("createSupabaseAdminClient()").length - 1,
+    1,
+    "un seul usage du client privilégié : la détection des records (lot R5)",
+  );
+  assert.equal(routeP.split(DETECTION).length - 1, 1, "et cet usage est exactement la ligne de détection");
   assert.ok(
-    !routeP.includes("createSupabaseAdminClient") && !routeP.includes("ServiceRole"),
-    "jamais de client privilégié : la RLS est le second rempart",
+    routeP.includes("const supabase = await createSupabaseServerClient();") &&
+      routeP.includes("await saveWorkoutFeedback(supabase, {"),
+    "l'enregistrement passe par le client du coach, donc sous RLS : la RLS reste le second rempart",
+  );
+  const etapes = [
+    'await requireStaffForStudent(studentId, {',
+    "const supabase = await createSupabaseServerClient();",
+    "await saveWorkoutFeedback(supabase, {",
+    "if (!saved)",
+    DETECTION,
+    "return NextResponse.json({ feedback: saved });",
+  ].map((etape) => rang(routeP, etape));
+  assert.ok(
+    etapes.every(Number.isFinite) && etapes.every((r, i) => i === 0 || etapes[i - 1] < r),
+    "ordre : autorisation, client du coach, enregistrement, refus d'un échec, détection, réponse inchangée",
   );
 });
 

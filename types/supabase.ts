@@ -917,6 +917,8 @@ export interface Database {
           load_used: string;
           reps_done: string;
           rpe: number | null;
+          /** RIR réalisé (0 à 10, pas de 0,5) — migration 20261231120000 (lot R2). */
+          rir: number | null;
           created_at: string;
           updated_at: string;
         };
@@ -928,6 +930,7 @@ export interface Database {
           load_used?: string;
           reps_done?: string;
           rpe?: number | null;
+          rir?: number | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -939,9 +942,58 @@ export interface Database {
           load_used?: string;
           reps_done?: string;
           rpe?: number | null;
+          rir?: number | null;
           created_at?: string;
           updated_at?: string;
         };
+        Relationships: [];
+      };
+      /**
+       * Records de force 1RM / 5RM — migration 20261231120000 (lot R2).
+       * Historique en ajout seulement : aucune mise à jour ni suppression
+       * côté client (pas de politique, privilèges retirés, déclencheur).
+       */
+      student_strength_records: {
+        Row: {
+          id: string;
+          student_id: string;
+          exercise_library_id: string;
+          type_record: "1rm" | "5rm";
+          charge_kg: number;
+          unite_charge: "totale" | "par_haltere";
+          statut: "reel" | "estime";
+          source: "coach" | "eleve" | "detection_seance";
+          realise_le: string;
+          workout_feedback_id: string | null;
+          set_number: number | null;
+          remplace_id: string | null;
+          annule: boolean;
+          motif: string;
+          cree_par: string | null;
+          cree_le: string;
+        };
+        Insert: {
+          id?: string;
+          student_id: string;
+          exercise_library_id: string;
+          type_record: "1rm" | "5rm";
+          charge_kg: number;
+          unite_charge: "totale" | "par_haltere";
+          statut: "reel" | "estime";
+          source: "coach" | "eleve" | "detection_seance";
+          realise_le: string;
+          workout_feedback_id?: string | null;
+          set_number?: number | null;
+          remplace_id?: string | null;
+          annule?: boolean;
+          motif?: string;
+          /** Imposé par la base (`auth.uid()`) : toute valeur envoyée est ignorée. */
+          cree_par?: string | null;
+          /** Imposé par la base (`now()`) : toute valeur envoyée est ignorée. */
+          cree_le?: string;
+        };
+        /** Aucune mise à jour n'est admise : historique en ajout seulement. */
+        Update: Record<string, never>;
         Relationships: [];
       };
       programs: {
@@ -1410,6 +1462,17 @@ export interface Database {
           // rattaché à un bloc.
           block_id: string | null;
           superset_label: string | null;
+          // Prescription d'intensité (lot R4, migration 20261231140000 —
+          // NON appliquée en Production au 31/12/2026). Aucun code ne doit
+          // supposer leur présence avant la migration : `select("*")` ne les
+          // rend pas, d'où les clés optionnelles côté lecture
+          // (`ColonnesPrescriptionForce`).
+          intensite_mode: "pourcentage" | "rpe" | "rir" | null;
+          intensite_reference: "1rm_reel" | "1rm_estime" | "5rm" | null;
+          intensite_valeurs: number[] | null;
+          charges_directes_kg: number[] | null;
+          charge_unite: "totale" | "par_haltere" | null;
+          type_charge: "poids_du_corps" | "lest" | "assistance" | null;
           created_at: string;
           updated_at: string;
         };
@@ -1430,6 +1493,12 @@ export interface Database {
           exercise_library_id?: string | null;
           block_id?: string | null;
           superset_label?: string | null;
+          intensite_mode?: "pourcentage" | "rpe" | "rir" | null;
+          intensite_reference?: "1rm_reel" | "1rm_estime" | "5rm" | null;
+          intensite_valeurs?: number[] | null;
+          charges_directes_kg?: number[] | null;
+          charge_unite?: "totale" | "par_haltere" | null;
+          type_charge?: "poids_du_corps" | "lest" | "assistance" | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1450,6 +1519,12 @@ export interface Database {
           exercise_library_id?: string | null;
           block_id?: string | null;
           superset_label?: string | null;
+          intensite_mode?: "pourcentage" | "rpe" | "rir" | null;
+          intensite_reference?: "1rm_reel" | "1rm_estime" | "5rm" | null;
+          intensite_valeurs?: number[] | null;
+          charges_directes_kg?: number[] | null;
+          charge_unite?: "totale" | "par_haltere" | null;
+          type_charge?: "poids_du_corps" | "lest" | "assistance" | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1513,6 +1588,8 @@ export interface Database {
           // Pattern de mouvement (migration 20260820090000) — nullable,
           // vocabulaire figé par exercise_library_movement_pattern_check.
           movement_pattern: string | null;
+          /** Mouvement SBD de référence (au plus un exercice global par mouvement) — migration 20261231130000 (lot R3). */
+          mouvement_sbd: "squat" | "bench" | "deadlift" | null;
           video_url: string;
           alternative_video_url: string;
           technical_cues: string;
@@ -1537,6 +1614,7 @@ export interface Database {
           muscle_group?: string;
           secondary_muscles?: string[];
           movement_pattern?: string | null;
+          mouvement_sbd?: "squat" | "bench" | "deadlift" | null;
           video_url?: string;
           alternative_video_url?: string;
           technical_cues?: string;
@@ -1561,6 +1639,7 @@ export interface Database {
           muscle_group?: string;
           secondary_muscles?: string[];
           movement_pattern?: string | null;
+          mouvement_sbd?: "squat" | "bench" | "deadlift" | null;
           video_url?: string;
           alternative_video_url?: string;
           technical_cues?: string;
@@ -2800,6 +2879,11 @@ export interface Database {
         Args: { p_student_id: string };
         Returns: boolean;
       };
+      /** Désigne (p_exercice) ou retire (null) le mouvement SBD de référence — migration 20261231130000 (lot R3). */
+      definir_mouvement_sbd: {
+        Args: { p_mouvement: "squat" | "bench" | "deadlift"; p_exercice: string | null };
+        Returns: undefined;
+      };
       reserver_creneau_eleve: {
         Args: {
           p_availability_id: string;
@@ -2809,6 +2893,8 @@ export interface Database {
         };
         Returns: string;
       };
+      /** Détection des records d'un retour terminé — migration 20261231150000 (lot R5). Serveur ou staff en écriture. */
+      detecter_records_retour: { Args: { p_workout_feedback_id: string }; Returns: unknown };
       save_training_program_sessions: { Args: { p_payload: unknown }; Returns: unknown };
       save_training_session_blocks: { Args: { p_payload: unknown }; Returns: unknown };
       staff_role: { Args: Record<string, never>; Returns: string | null };
