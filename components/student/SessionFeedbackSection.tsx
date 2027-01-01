@@ -61,6 +61,7 @@ import { TrainingStatCards } from "@/components/shared/TrainingMetricsSummary";
 import { useAdminData } from "@/hooks/useAdminData";
 import { useSupabaseWorkoutFeedback } from "@/hooks/useSupabaseWorkoutFeedback";
 import { CardioBlockFeedbackForm } from "@/components/student/CardioBlockFeedbackForm";
+import { detailCardio } from "@/lib/cardio-series";
 import {
   PAIN_LEVELS,
   cardioBlockPrescribedSnapshot,
@@ -72,6 +73,7 @@ import {
   parseCardioResults,
   realizedFromDraft,
   serializeCardioBlockResult,
+  depassementEnveloppeCardio,
   type CardioBlockDraft,
   type CardioBlockResult,
   type PainLevel,
@@ -1023,7 +1025,15 @@ export function SessionFeedbackSection({
           prescribed: cardioBlockPrescribedSnapshot(item.view, referencesEleve, reglagesZonesEleve),
           ...conversion.realized,
         };
-        cardioPayloads.push(serializeCardioBlockResult(result));
+        const entree = serializeCardioBlockResult(result);
+        // Protection du 01/01/2027 : l'enveloppe trop longue est signalée
+        // sous SON bloc et bloque l'envoi, au lieu d'un refus de la route.
+        const depassement = depassementEnveloppeCardio(entree);
+        if (depassement) {
+          nextErrors[item.view.id] = depassement;
+          continue;
+        }
+        cardioPayloads.push(entree);
       }
       setBlockErrors(nextErrors);
       if (Object.keys(nextErrors).length > 0) {
@@ -1695,6 +1705,8 @@ export function SessionFeedbackSection({
               error={blockErrors[block.id] ?? null}
               onChange={(next) => patchBlockDraft(block.id, next)}
               dansParcours
+              // Lot R7 : lignes de réalisation DÉRIVÉES des segments du bloc.
+              detail={detailCardio(block)}
             />
           );
         }}

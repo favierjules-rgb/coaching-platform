@@ -234,12 +234,17 @@ console.log("\n── Téléphone 390 px ──");
   });
 
   await test("R6-B07 — cardio : valeurs prescrites dans les champs, confirmées par « Bloc terminé »", async () => {
-    const distance = carte(page, 3).locator('input[id$="-distance"]');
-    assert.equal(await distance.inputValue(), "5,5");
+    // ⚠️ ADAPTÉ AU LOT R7 (autorisé le 01/01/2027) : un bloc détaillable se
+    // saisit segment par segment — le champ de distance TOTALE (km, « 5,5 »)
+    // est remplacé par la distance du segment « Continu », en mètres
+    // (« 5500 »). La règle vérifiée est la même : prérempli en italique, puis
+    // confirmé par « Bloc terminé ».
+    const distance = carte(page, 3).getByLabel("Continu : distance réalisée en mètres", { exact: true });
+    assert.equal(await distance.inputValue(), "5500");
     assert.match((await distance.getAttribute("class")) ?? "", /italic/);
     assert.equal(await carte(page, 3).locator("[data-cardio-prerempli]").count(), 1);
     await carte(page, 3).getByText("Bloc terminé", { exact: true }).click();
-    assert.equal(await distance.inputValue(), "5,5");
+    assert.equal(await distance.inputValue(), "5500");
     assert.doesNotMatch((await distance.getAttribute("class")) ?? "", /italic/, "confirmée : plus une proposition");
     assert.equal(await carte(page, 3).locator("[data-cardio-prerempli]").count(), 0);
   });

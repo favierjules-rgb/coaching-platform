@@ -1,7 +1,7 @@
 import { cardioSegmentTypeLabels, formatDistanceMeters, formatDurationSeconds } from "@/lib/cardio";
 import { cibleDuSegment } from "@/lib/cardio-zones";
 import type { ReferencesAthlete, ReglagesZones } from "@/lib/zones-physiologiques";
-import { formatRpeFr } from "@/lib/rpe";
+import { estRpeSurLaGrille, formatRpeFr } from "@/lib/rpe";
 import type { AdminExerciseFeedbackEntry, ExerciseFeedbackPayload } from "@/types";
 import type { StudentSessionBlockView } from "@/lib/student-session-blocks";
 
@@ -290,6 +290,192 @@ export interface CardioBlockPrescribedSnapshot {
   };
 }
 
+/* ─── Lot R7 — réalisation segment par segment ─────────────────────────── */
+
+/** Phase d'une ligne de fractionné : l'effort, ou la récupération qui le suit. */
+export type PhaseSerieCardio = "effort" | "recuperation";
+
+/**
+ * Lot R7 — réalisation d'UN segment, ou d'UNE phase d'une répétition de
+ * fractionné, telle que l'élève l'a VALIDÉE (« Bloc terminé », ou correction
+ * d'une mesure — voir `lib/cardio-series.ts`).
+ *
+ * ⚠️ JAMAIS LA PRESCRIPTION SEULE. Une ligne n'existe ici que si l'élève a
+ * validé ou saisi une valeur ; la prescription, elle, reste dans `prescribed`
+ * et dans `training_prescriptions`, intactes.
+ *
+ * ⚠️ AUCUNE COLONNE NOUVELLE, AUCUNE VERSION NOUVELLE. Le tableau voyage,
+ * optionnel, dans l'enveloppe v2 existante (`exercise_feedback.comment`). Un
+ * lecteur d'avant R7 l'ignore : les totaux (`durationSeconds`,
+ * `distanceMeters`, `repetitionsDone`) restent renseignés, calculés depuis
+ * ces lignes.
+ */
+export interface CardioSerieRealisee {
+  /** Segment prescrit (`training_prescriptions.id`). */
+  segmentId: string;
+  /** Répétition (1 à 15) d'un fractionné ; absente pour un segment simple. */
+  repetition?: number;
+  /** Effort ou récupération d'un fractionné ; absente pour un segment simple. */
+  phase?: PhaseSerieCardio;
+  /*
+   * ⚠️ VALEURS VIDES NON ÉCRITES (protection autorisée le 01/01/2027). Une
+   * mesure non saisie est ABSENTE, jamais `null` : l'enveloppe reste sous la
+   * limite du schéma de la route (10 000 caractères). Les lecteurs acceptent
+   * aussi `null` (`?? null`), par prudence.
+   */
+  /** Durée réalisée (s). */
+  durationSeconds?: number;
+  /** Distance réalisée (m). */
+  distanceMeters?: number;
+  /** RPE réalisé du segment, facultatif (1 à 10, demi-points). */
+  rpe?: number;
+}
+
+/** Lot R7 — brouillon d'une ligne : valeurs brutes des champs, et de quoi la relire seule. */
+export interface CardioSerieBrouillon {
+  segmentId: string;
+  repetition: number | null;
+  phase: PhaseSerieCardio | null;
+  /** Rang de la ligne dans le bloc : l'envoi suit l'ordre de la prescription. */
+  ordre: number;
+  /** Nom lisible de la ligne, pour rattacher un message d'erreur à ELLE. */
+  libelle: string;
+  minutes: string;
+  secondes: string;
+  /** Distance en mètres, comme dans le constructeur. */
+  distanceM: string;
+  rpe: string;
+}
+
+/** Clé d'une ligne dans le brouillon : le segment, et pour un fractionné la répétition et la phase. */
+export function cleSerieCardio(segmentId: string, repetition: number | null, phase: PhaseSerieCardio | null): string {
+  return repetition === null || phase === null ? segmentId : `${segmentId}#${repetition}#${phase}`;
+}
+
+/**
+ * Protection autorisée le 01/01/2027 : commentaire d'un bloc cardio borné à
+ * 2 000 caractères (compteur visible dans le formulaire). Un commentaire plus
+ * long, venu d'un brouillon antérieur, n'est JAMAIS tronqué : l'envoi est
+ * refusé avec un message, la saisie reste entière pour être raccourcie.
+ */
+export const COMMENTAIRE_BLOC_MAX = 2000;
+
+/**
+ * Protection autorisée le 01/01/2027 : taille maximale de l'enveloppe d'un
+ * bloc. ⚠️ MÊME VALEUR que `comment: z.string().max(10000)` du schéma de la
+ * route (`lib/api/schemas/workout-feedback.ts`, non modifié) — l'égalité est
+ * vérifiée par scripts/tests/cardio-series.mts (S22).
+ */
+export const ENVELOPPE_CARDIO_MAX = 10_000;
+
+/**
+ * L'enveloppe sérialisée d'un bloc dépasse-t-elle la limite de la route ?
+ * Message explicite si oui, `null` sinon. Vérifié AVANT l'envoi : la séance
+ * ne part pas, rien n'est effacé.
+ */
+export function depassementEnveloppeCardio(entree: Pick<ExerciseFeedbackPayload, "comment">): string | null {
+  const longueur = entree.comment.length;
+  if (longueur <= ENVELOPPE_CARDIO_MAX) return null;
+  return (
+    `Ce bloc est trop long pour être enregistré (${longueur.toLocaleString("fr-FR")} caractères, ` +
+    `${ENVELOPPE_CARDIO_MAX.toLocaleString("fr-FR")} au plus) : raccourcis son commentaire ou le détail de la gêne. ` +
+    "Rien n'a été perdu."
+  );
+}
+
+/** Bornes de saisie d'une ligne : 999 min (plus de 16 h), 1000 km. */
+const MINUTES_LIGNE_MAX = 999;
+const METRES_LIGNE_MAX = 1_000_000;
+
+/**
+ * Lit les lignes d'un brouillon. Une ligne sans aucune valeur n'est pas une
+ * réalisation : elle ne part pas. Une valeur invalide bloque l'envoi avec un
+ * message qui nomme SA ligne, sans rien effacer.
+ */
+export function seriesRealiseesDepuisBrouillon(
+  series: Readonly<Record<string, CardioSerieBrouillon>> | undefined,
+): { series: CardioSerieRealisee[]; error: null } | { series: null; error: string } {
+  if (!series || typeof series !== "object") return { series: [], error: null };
+  const lignes = Object.values(series).sort((a, b) => a.ordre - b.ordre);
+  const resultat: CardioSerieRealisee[] = [];
+  for (const ligne of lignes) {
+    const minutesBrutes = (ligne.minutes ?? "").trim();
+    const secondesBrutes = (ligne.secondes ?? "").trim();
+    let durationSeconds: number | null = null;
+    if (minutesBrutes !== "" || secondesBrutes !== "") {
+      const minutes = minutesBrutes === "" ? 0 : parseNonNegativeInt(minutesBrutes);
+      const secondes = secondesBrutes === "" ? 0 : parseNonNegativeInt(secondesBrutes);
+      if (minutes === null || secondes === null || minutes > MINUTES_LIGNE_MAX) {
+        return { series: null, error: `${ligne.libelle} : durée invalide, utilise des nombres entiers positifs.` };
+      }
+      if (secondes > 59) return { series: null, error: `${ligne.libelle} : les secondes doivent être entre 0 et 59.` };
+      const total = minutes * 60 + secondes;
+      durationSeconds = total === 0 ? null : total;
+    }
+    let distanceMeters: number | null = null;
+    const distanceBrute = (ligne.distanceM ?? "").trim();
+    if (distanceBrute !== "") {
+      const metres = parseNonNegativeInt(distanceBrute);
+      if (metres === null || metres > METRES_LIGNE_MAX) {
+        return { series: null, error: `${ligne.libelle} : distance invalide, nombre entier de mètres attendu.` };
+      }
+      distanceMeters = metres === 0 ? null : metres;
+    }
+    let rpe: number | null = null;
+    const rpeBrut = (ligne.rpe ?? "").trim();
+    if (rpeBrut !== "") {
+      const valeur = Number(rpeBrut);
+      if (!estRpeSurLaGrille(valeur) || valeur < 1 || valeur > 10) {
+        return { series: null, error: `${ligne.libelle} : RPE invalide (1 à 10, par pas de 0,5).` };
+      }
+      rpe = valeur;
+    }
+    if (durationSeconds === null && distanceMeters === null && rpe === null) continue;
+    resultat.push({
+      segmentId: ligne.segmentId,
+      ...(ligne.repetition !== null && ligne.phase !== null ? { repetition: ligne.repetition, phase: ligne.phase } : {}),
+      ...(durationSeconds !== null ? { durationSeconds } : {}),
+      ...(distanceMeters !== null ? { distanceMeters } : {}),
+      ...(rpe !== null ? { rpe } : {}),
+    });
+  }
+  return { series: resultat, error: null };
+}
+
+/**
+ * Totaux RÉALISÉS, calculés depuis les lignes validées — récupérations
+ * comprises. Une répétition compte comme terminée quand son effort porte une
+ * durée ou une distance. Un total reste `null` si aucune ligne ne le renseigne.
+ */
+export function totauxDesSeries(series: readonly CardioSerieRealisee[]): {
+  durationSeconds: number | null;
+  distanceMeters: number | null;
+  repetitionsDone: number | null;
+} {
+  let duree: number | null = null;
+  let distance: number | null = null;
+  let repetitions: number | null = null;
+  for (const serie of series) {
+    const dureeSerie = serie.durationSeconds ?? null;
+    const distanceSerie = serie.distanceMeters ?? null;
+    if (dureeSerie !== null) duree = (duree ?? 0) + dureeSerie;
+    if (distanceSerie !== null) distance = (distance ?? 0) + distanceSerie;
+    if (serie.phase === "effort") {
+      repetitions ??= 0;
+      if (dureeSerie !== null || distanceSerie !== null) repetitions += 1;
+    }
+  }
+  return { durationSeconds: duree, distanceMeters: distance, repetitionsDone: repetitions };
+}
+
+/** Les champs de TOTAUX du brouillon (le dénivelé, lui, reste au niveau du bloc en R7). */
+const TOTAUX_BROUILLON = ["hours", "minutes", "seconds", "distanceKm", "repetitionsDone"] as const;
+
+/** L'élève a-t-il saisi des totaux ? Si oui, ce sont eux qui font foi, pas les lignes. */
+export function totauxSaisis(draft: CardioBlockDraft): boolean {
+  return TOTAUX_BROUILLON.some((champ) => draft[champ].trim() !== "");
+}
+
 export interface CardioBlockRealizedInput {
   completed: boolean;
   durationSeconds: number | null;
@@ -300,6 +486,12 @@ export interface CardioBlockRealizedInput {
   rpe: number | null;
   pain: string;
   comment: string;
+  /**
+   * Lot R7 — réalisations validées, segment par segment. Absent : retour
+   * antérieur à R7, ou bloc saisi en totaux (plusieurs séries, fractionné de
+   * plus de 15 répétitions, ancien brouillon).
+   */
+  series?: CardioSerieRealisee[];
 }
 
 export interface CardioBlockResult extends CardioBlockRealizedInput {
@@ -389,6 +581,11 @@ export interface CardioBlockDraft {
   painLevel: PainLevel;
   painDetail: string;
   comment: string;
+  /**
+   * Lot R7 — lignes de réalisation, par clé `cleSerieCardio`. Absent dans les
+   * brouillons d'avant R7 : ils restent lus tels quels (saisie en totaux).
+   */
+  series?: Record<string, CardioSerieBrouillon>;
 }
 
 export function emptyCardioBlockDraft(): CardioBlockDraft {
@@ -409,15 +606,19 @@ export function emptyCardioBlockDraft(): CardioBlockDraft {
 
 /** Brouillon pré-rempli depuis un retour v2 enregistré (modification). */
 export function draftFromBlockResult(result: CardioBlockResult): CardioBlockDraft {
-  const seconds = result.durationSeconds;
-  return {
+  // Lot R7 — un retour détaillé se rouvre en lignes ; ses totaux, calculés,
+  // ne sont pas recopiés dans les champs de totaux (ils feraient foi à la
+  // place des lignes).
+  const lignes = Array.isArray(result.series) && result.series.length > 0 ? result.series : null;
+  const seconds = lignes ? null : result.durationSeconds;
+  const base: CardioBlockDraft = {
     completed: result.completed,
     hours: seconds !== null && seconds >= 3600 ? String(Math.floor(seconds / 3600)) : "",
     minutes: seconds !== null ? String(Math.floor((seconds % 3600) / 60)) : "",
     seconds: seconds !== null && seconds % 60 !== 0 ? String(seconds % 60) : "",
-    distanceKm: result.distanceMeters !== null ? String(result.distanceMeters / 1000).replace(".", ",") : "",
+    distanceKm: !lignes && result.distanceMeters !== null ? String(result.distanceMeters / 1000).replace(".", ",") : "",
     elevation: result.elevationGainMeters !== null ? String(result.elevationGainMeters) : "",
-    repetitionsDone: result.repetitionsDone !== null ? String(result.repetitionsDone) : "",
+    repetitionsDone: !lignes && result.repetitionsDone !== null ? String(result.repetitionsDone) : "",
     rpe: result.rpe !== null ? String(result.rpe) : "",
     painLevel: result.pain.startsWith("Gêne importante")
       ? "importante"
@@ -429,6 +630,25 @@ export function draftFromBlockResult(result: CardioBlockResult): CardioBlockDraf
     painDetail: result.pain.includes(" — ") ? result.pain.slice(result.pain.indexOf(" — ") + 3) : "",
     comment: result.comment,
   };
+  if (!lignes) return base;
+  const series: Record<string, CardioSerieBrouillon> = {};
+  lignes.forEach((serie, ordre) => {
+    const repetition = serie.repetition ?? null;
+    const phase = serie.phase ?? null;
+    const duree = serie.durationSeconds ?? null;
+    series[cleSerieCardio(serie.segmentId, repetition, phase)] = {
+      segmentId: serie.segmentId,
+      repetition,
+      phase,
+      ordre,
+      libelle: phase === "effort" ? `Rép. ${repetition}` : phase === "recuperation" ? `Récup. ${repetition}` : `Segment ${ordre + 1}`,
+      minutes: duree !== null ? String(Math.floor(duree / 60)) : "",
+      secondes: duree !== null && duree % 60 !== 0 ? String(duree % 60) : "",
+      distanceM: serie.distanceMeters != null ? String(serie.distanceMeters) : "",
+      rpe: serie.rpe != null ? String(serie.rpe) : "",
+    };
+  });
+  return { ...base, series };
 }
 
 /**
@@ -452,16 +672,38 @@ export function realizedFromDraft(
     repetitionsDone = parseNonNegativeInt(draft.repetitionsDone);
     if (repetitionsDone === null) return { realized: null, error: "Répétitions invalides : nombre entier attendu." };
   }
+  // Protection du 01/01/2027 : un commentaire trop long (ancien brouillon)
+  // bloque l'envoi de CE bloc, sans être tronqué.
+  const longueurCommentaire = draft.comment.trim().length;
+  if (longueurCommentaire > COMMENTAIRE_BLOC_MAX) {
+    return {
+      realized: null,
+      error: `Commentaire du bloc trop long (${longueurCommentaire} caractères, ${COMMENTAIRE_BLOC_MAX} au plus) : raccourcis-le, rien n'a été perdu.`,
+    };
+  }
+  // Lot R7 — des lignes validées, et aucun total saisi : les totaux sont
+  // CALCULÉS depuis les lignes. Des totaux saisis (ancien brouillon, bloc en
+  // totaux) font foi, et les lignes ne partent pas.
+  let series: CardioSerieRealisee[] = [];
+  if (!totauxSaisis(draft)) {
+    const lues = seriesRealiseesDepuisBrouillon(draft.series);
+    if (lues.error !== null) return { realized: null, error: lues.error };
+    series = lues.series;
+  }
+  const totaux = series.length > 0 ? totauxDesSeries(series) : null;
   return {
     realized: {
       completed: draft.completed,
-      durationSeconds: duration.seconds,
-      distanceMeters: distance.meters,
+      durationSeconds: totaux ? totaux.durationSeconds : duration.seconds,
+      distanceMeters: totaux ? totaux.distanceMeters : distance.meters,
       elevationGainMeters: elevation,
-      repetitionsDone,
+      repetitionsDone: totaux ? totaux.repetitionsDone : repetitionsDone,
       rpe: draft.rpe === "" ? null : Number(draft.rpe),
       pain: composePainText(draft.painLevel, draft.painDetail),
       comment: draft.comment.trim(),
+      // Clé ABSENTE sans ligne : l'enveloppe d'un bloc en totaux reste
+      // octet pour octet celle d'avant R7.
+      ...(series.length > 0 ? { series } : {}),
     },
     error: null,
   };
@@ -477,7 +719,8 @@ export function isBlockResultEmpty(input: CardioBlockRealizedInput): boolean {
     input.repetitionsDone === null &&
     input.rpe === null &&
     input.pain.trim() === "" &&
-    input.comment.trim() === ""
+    input.comment.trim() === "" &&
+    (input.series?.length ?? 0) === 0
   );
 }
 

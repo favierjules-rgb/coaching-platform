@@ -579,7 +579,15 @@ const SCEAU_SAUVEGARDE_R5: readonly (readonly [string, string])[] = [
   ["lib/workout-feedback-payload.ts", "c0cab188ed5db5c33d327185694f6630eaeade9b0cf10e6ef4085263cfcab203"],
   ["hooks/useSynchronisation.ts", "23f7ba5d2ed01c297e548edb46cc51a6ba8bbea10ac6b8ba527616b604487ef9"],
   ["hooks/useSupabaseWorkoutFeedback.ts", "5e0236aa3e655b5d7801a399231a6029aa9c661ab78e9b63181273b39ad85474"],
-  ["lib/cardio-feedback.ts", "cbbc368e0b6f4d108366615c8007fff0baad18bf2919138443d47c952f3f6a85"],
+  // ⚠️ SCEAU MIS À JOUR CONSCIEMMENT (lot R7, autorisé le 01/01/2027) :
+  // `lib/cardio-feedback.ts` reçoit le champ optionnel `series` de
+  // l'enveloppe v2 (lecture des lignes, totaux calculés, réouverture). Avant
+  // R7 : cbbc368e0b6f4d108366615c8007fff0baad18bf2919138443d47c952f3f6a85.
+  // Puis protections autorisées le même jour : valeurs vides non écrites,
+  // commentaire du bloc borné à 2 000 caractères, taille de l'enveloppe
+  // vérifiée avant l'envoi (version R7 initiale : 2adae3e7…a7227).
+  // Couvert par scripts/tests/cardio-series.mts (S5 à S23).
+  ["lib/cardio-feedback.ts", "315b02f8e1701cb41e40e32a451160f7350ebf568b7b954892a5b1c973e76ca6"],
   ["lib/supabase/detection-records.ts", "f2655b354615cb48efd76da2506e403586fe599a1cb0b6b85ed0ad39ec32adf8"],
   ["app/api/student/workout-feedback/route.ts", "125d84b69b22c984ba7047b3953117f9eb9f8d85d020dff9c030871404b1df6d"],
   ["app/api/admin/presentiel/workout-feedback/route.ts", "23ce0dfeb6548516328e663b02f6ba7b2c67b195806457b5c98f43d43ee48c26"],
