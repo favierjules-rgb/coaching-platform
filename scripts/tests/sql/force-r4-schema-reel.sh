@@ -44,8 +44,11 @@ CK4="$RACINE/supabase/tests/force_prescription_r4_checklist.sql"
 M5="$RACINE/supabase/migrations/20261231150000_force_detection_records.sql"
 RETOUR5="$RACINE/docs/force-r5-retour-arriere.sql"
 CK5="$RACINE/supabase/tests/force_detection_r5_checklist.sql"
+MD="$RACINE/supabase/migrations/20270101100000_force_records_r2_durcissement.sql"
+CKD="$RACINE/supabase/tests/force_records_r2_durcissement_checklist.sql"
+RETOURD="$RACINE/docs/force-r2-durcissement-retour-arriere.sql"
 : "${EXPORT_SCHEMA:?EXPORT_SCHEMA doit désigner le dossier du schéma exporté (roles.sql, schema_auth_storage.sql, schema.sql)}"
-for f in "$M2" "$M3" "$M4" "$RETOUR4" "$FIXTURE" "$CK2" "$CK3" "$CK4" "$M5" "$RETOUR5" "$CK5" \
+for f in "$M2" "$M3" "$M4" "$RETOUR4" "$FIXTURE" "$CK2" "$CK3" "$CK4" "$M5" "$RETOUR5" "$CK5" "$MD" "$CKD" "$RETOURD" \
          "$EXPORT_SCHEMA/roles.sql" "$EXPORT_SCHEMA/schema_auth_storage.sql" "$EXPORT_SCHEMA/schema.sql"; do
   [ -f "$f" ] || { echo "introuvable : $f"; exit 2; }
 done
@@ -109,6 +112,10 @@ neuve() { BASE=postgres; Q -q -c "drop database if exists $1" -c "create databas
 appliquer() { { echo 'begin;'; cat "$1"; echo; echo 'commit;'; } | Q -v ON_ERROR_STOP=1 -q >"$J/$2.log" 2>&1; }
 compter() { grep -c 'NOTICE:  ok - ' "$1"; }
 
+# DURCISSEMENT_SEUL=1 : seulement la phase 6 (durcissement R2), quand
+# l'environnement limite la durée d'une commande ; SANS_DURCISSEMENT=1 : les
+# phases 1 à 5 seules. Par défaut, tout.
+if [ -z "${DURCISSEMENT_SEUL:-}" ]; then
 etape "1. R2, R3, R4 puis checklist R4"
 neuve t1
 appliquer "$M2" t1-r2; verdict $? "R2 appliquée"
@@ -194,6 +201,47 @@ for paire in "$CK2:76" "$CK3:31" "$CK4:60"; do
   [ "$CODE" -eq 0 ] && [ "$(compter "$J/$nom-r5.log")" -eq "$attendu" ]
   verdict $? "$nom avec R5 : $attendu contrôles (obtenu : $(compter "$J/$nom-r5.log"))"
 done
+
+fi
+
+if [ -z "${SANS_DURCISSEMENT:-}" ]; then
+etape "6. Durcissement R2 (migration 20270101100000) après R2 à R5"
+neuve t8
+appliquer "$M2" t8-r2; appliquer "$M3" t8-r3; appliquer "$M4" t8-r4; appliquer "$M5" t8-r5
+catalogue > "$J/cat-t8-r5.txt"
+appliquer "$MD" t8-d; verdict $? "durcissement appliqué après R5"
+catalogue > "$J/cat-t8-d.txt"
+[ "$(LC_ALL=C comm -13 "$J/cat-t8-r5.txt" "$J/cat-t8-d.txt" | grep -cvE 'student_strength_records|retablit')" -eq 0 ]
+verdict $? "le durcissement ne touche que la table des records et ses fonctions"
+Q -v ON_ERROR_STOP=1 -q -f "$FIXTURE" >"$J/t8-fixture.log" 2>&1; verdict $? "fixture d'identités chargée"
+Q -q -f "$CKD" >"$J/t8-ckd.log" 2>&1; CODE=$?
+grep -o 'ok - .*' "$J/t8-ckd.log" | sed 's/^/   /'
+verdict $CODE "checklist du durcissement exécutée jusqu'au bout (schéma réel)"
+[ "$(compter "$J/t8-ckd.log")" -eq 40 ]; verdict $? "40 contrôles du durcissement réussis (obtenu : $(compter "$J/t8-ckd.log"))"
+grep -E 'ECHEC|ERROR' "$J/t8-ckd.log" | sed 's/^/   /' | head -5
+
+neuve t9
+appliquer "$M2" t9-r2; appliquer "$M3" t9-r3; appliquer "$M4" t9-r4; appliquer "$M5" t9-r5
+catalogue > "$J/cat-t9-r5.txt"
+appliquer "$MD" t9-d; catalogue > "$J/cat-t9-d.txt"
+Q -v ON_ERROR_STOP=1 -q -f "$RETOURD" >"$J/t9-retour.log" 2>&1; verdict $? "retour arrière du durcissement appliqué"
+catalogue > "$J/cat-t9-retour.txt"
+cmp -s "$J/cat-t9-r5.txt" "$J/cat-t9-retour.txt"; verdict $? "catalogue après retour arrière = catalogue après R5"
+appliquer "$MD" t9-rejeu; verdict $? "durcissement rejoué"
+catalogue > "$J/cat-t9-rejeu.txt"
+cmp -s "$J/cat-t9-d.txt" "$J/cat-t9-rejeu.txt"; verdict $? "catalogue après rejeu = catalogue après la première application"
+
+for paire in "$CK2:76" "$CK3:31" "$CK4:60" "$CK5:47"; do
+  ck="${paire%%:*}"; attendu="${paire##*:}"; nom="$(basename "$ck" .sql)"
+  neuve "t10_${attendu}"
+  appliquer "$M2" "$nom-d-r2"; appliquer "$M3" "$nom-d-r3"; appliquer "$M4" "$nom-d-r4"; appliquer "$M5" "$nom-d-r5"; appliquer "$MD" "$nom-d-d"
+  Q -v ON_ERROR_STOP=1 -q -f "$FIXTURE" >/dev/null 2>&1
+  Q -q -f "$ck" >"$J/$nom-d.log" 2>&1; CODE=$?
+  [ "$CODE" -eq 0 ] && [ "$(compter "$J/$nom-d.log")" -eq "$attendu" ]
+  verdict $? "$nom avec R5 et le durcissement : $attendu contrôles (obtenu : $(compter "$J/$nom-d.log"))"
+  grep -E 'ECHEC|ERROR' "$J/$nom-d.log" | sed 's/^/   /' | head -3
+done
+fi
 
 echo
 if [ "$ECHECS" -eq 0 ]; then echo "BANC FORCE R4 + R5 (SCHÉMA RÉEL) : TOUT EST VERT"; exit 0; fi

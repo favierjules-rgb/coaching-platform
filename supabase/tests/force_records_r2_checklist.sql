@@ -396,8 +396,14 @@ select verif.erreur($q$delete from public.exercise_library where id = 'e1000000-
   array['23503'], 'P4 exercice de bibliothèque portant des records : suppression refusée (historique protégé)');
 delete from public.exercise_library where id = 'e1000000-0000-4000-8000-000000000003';
 select verif.ok(true, 'P5 exercice sans record : suppression inchangée');
+-- ⚠️ SQLSTATE ÉLARGI CONSCIEMMENT (durcissement R2 du 01/01/2027, raison
+-- écrite) : la propriété vérifiée est inchangée — la suppression est REFUSÉE
+-- et l'entrée reste. Avec la seule migration R2, c'est la clé étrangère qui
+-- refuse (23503) ; avec la migration complémentaire 20270101100000, le
+-- déclencheur de suppression protégée refuse AVANT elle (42501). La
+-- checklist du durcissement exige 42501 seul (DP3).
 select verif.erreur($q$delete from public.student_strength_records where id = '11111111-0000-4000-8000-0000000000a1'$q$,
-  array['23503'], 'P6 une entrée remplacée ne peut pas disparaître (chaîne protégée)');
+  array['23503', '42501'], 'P6 une entrée remplacée ne peut pas disparaître (chaîne protégée)');
 delete from auth.users where id = 'a0000000-0000-4000-8000-00000000000c';
 select verif.ok((select cree_par is null and charge_kg = 100 from public.student_strength_records where id = '11111111-0000-4000-8000-0000000000c1'),
   'P7 suppression du compte auteur : le record reste, l''auteur passe à NULL');

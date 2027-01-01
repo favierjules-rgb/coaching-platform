@@ -971,6 +971,12 @@ export interface Database {
           motif: string;
           cree_par: string | null;
           cree_le: string;
+          /**
+           * Rétablissement (migration complémentaire 20270101100000) : entrée
+           * dont les valeurs sont rétablies. ABSENTE tant que cette migration
+           * n'est pas appliquée — d'où le champ facultatif.
+           */
+          retablit_id?: string | null;
         };
         Insert: {
           id?: string;

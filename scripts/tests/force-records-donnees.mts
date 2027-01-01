@@ -34,7 +34,9 @@ async function test(nom: string, fn: () => Promise<void>) {
   }
 }
 
-type Reponse = { data?: unknown; error: { code?: string; message: string } | null };
+// ⚠️ `count` ajouté (durcissement R2, 01/01/2027) : la lecture des records est
+// paginée et exige le total exact rendu par PostgREST (`count: "exact"`).
+type Reponse = { data?: unknown; error: { code?: string; message: string } | null; count?: number | null };
 interface Appel {
   table?: string;
   operation: string;
@@ -48,7 +50,7 @@ function clientFactice(reponses: Reponse[]) {
   const constructeur = (table: string) => {
     const enCours: Appel[] = [];
     const chaine: Record<string, unknown> = {};
-    for (const operation of ["select", "eq", "order", "in"]) {
+    for (const operation of ["select", "eq", "order", "in", "range"]) {
       chaine[operation] = (...args: unknown[]) => {
         enCours.push({ table, operation, arguments: args });
         return chaine;
@@ -95,13 +97,18 @@ const LIGNE = {
 
 (async () => {
   await test("1. Lecture : une seule table, filtrée sur l'élève NOMMÉ, triée par saisie", async () => {
-    const { client, appels } = clientFactice([{ data: [LIGNE], error: null }]);
+    const { client, appels } = clientFactice([{ data: [LIGNE], error: null, count: 1 }]);
     const lue = await lireRecordsEleve(client, "eleve-a");
     assert.equal(lue.etat, "disponible");
+    // ⚠️ Adapté (durcissement R2, 01/01/2027) : même table, même filtre sur
+    // l'élève nommé, même ordre chronologique — plus le total exact, un second
+    // critère de tri stable (`id`) et la première page (`range`).
     assert.deepEqual(appels.map((a) => [a.table, a.operation, a.arguments]), [
-      ["student_strength_records", "select", ["*"]],
+      ["student_strength_records", "select", ["*", { count: "exact" }]],
       ["student_strength_records", "eq", ["student_id", "eleve-a"]],
       ["student_strength_records", "order", ["cree_le", { ascending: true }]],
+      ["student_strength_records", "order", ["id", { ascending: true }]],
+      ["student_strength_records", "range", [0, 999]],
     ]);
     assert.ok(lue.etat === "disponible");
     assert.equal(lue.entrees[0].unite, "par-haltere", "unité traduite, charge non convertie");
@@ -120,7 +127,7 @@ const LIGNE = {
   });
 
   await test("3. Ligne illisible : écartée et comptée, jamais réparée", async () => {
-    const { client } = clientFactice([{ data: [LIGNE, { ...LIGNE, id: "l2", statut: "probable" }], error: null }]);
+    const { client } = clientFactice([{ data: [LIGNE, { ...LIGNE, id: "l2", statut: "probable" }], error: null, count: 2 }]);
     const lue = await lireRecordsEleve(client, "eleve-a");
     assert.ok(lue.etat === "disponible");
     assert.equal(lue.entrees.length, 1);

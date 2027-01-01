@@ -72,6 +72,14 @@ export interface EntreeRecord {
   readonly remplaceId: string | null;
   /** `true` : cette entrée ANNULE sa cible, elle ne porte aucune valeur. */
   readonly annule: boolean;
+  /**
+   * Durcissement R2 (01/01/2027) — rétablissement : l'entrée dont cette
+   * entrée reprend les valeurs, parce que la correction qu'elle remplace a été
+   * annulée. Facultatif : absent des entrées antérieures et des fixtures R1.
+   * Une entrée de rétablissement se lit comme une correction (elle remplace
+   * `remplaceId` et porte une valeur) : aucune règle de calcul ne change.
+   */
+  readonly retablitId?: string | null;
 }
 
 /** Bornes de validité d'une charge de record, en kg, dans l'unité de saisie. */

@@ -940,6 +940,16 @@ export const MIGRATION_FORCE_R4 =
 export const MIGRATION_FORCE_R5 =
   "20261231150000_force_detection_records.sql";
 
+/**
+ * Force, lot R2 — durcissement du 01/01/2027 (migration COMPLÉMENTAIRE, la
+ * migration R2 n'est pas réécrite) : suppression et vidage des records
+ * refusés hors cascade d'un élève, auteur immuable, date de réalisation
+ * future refusée, annulation d'une correction = rétablissement
+ * (`retablit_id`). Retour arrière : docs/force-r2-durcissement-retour-arriere.sql.
+ */
+export const MIGRATION_FORCE_R2_DURCISSEMENT =
+  "20270101100000_force_records_r2_durcissement.sql";
+
 export const MIGRATIONS_COURSES: readonly string[] = [
   MIGRATION_C2,
   MIGRATION_C3,
@@ -1019,6 +1029,7 @@ export const MIGRATIONS_APRES_C0_1: readonly string[] = [
   MIGRATION_FORCE_R3,
   MIGRATION_FORCE_R4,
   MIGRATION_FORCE_R5,
+  MIGRATION_FORCE_R2_DURCISSEMENT,
 ];
 
 /**
@@ -1188,7 +1199,17 @@ export const MIGRATIONS_APRES_C0_1: readonly string[] = [
  * touchée. NON APPLIQUÉE en Production à cette date. Inscrite en face dans
  * `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
  */
-export const NOMBRE_DE_MIGRATIONS = 145;
+/*
+ * ⚠️ 146 DEPUIS LE 01/01/2027 (FORCE, DURCISSEMENT R2) — RAISON ÉCRITE
+ * (instruction projet n° 7). La migration complémentaire
+ * `20270101100000_force_records_r2_durcissement.sql` corrige les écarts de
+ * l'audit R2 (suppression privilégiée, auteur, date future, rétablissement)
+ * sans réécrire la migration R2. Elle ne touche que la table des records et
+ * ses fonctions de déclencheur ; aucune donnée existante n'est modifiée.
+ * NON APPLIQUÉE en Production à cette date. Inscrite en face dans
+ * `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
+ */
+export const NOMBRE_DE_MIGRATIONS = 146;
 
 /**
  * L'empreinte des 79 migrations ANTÉRIEURES à C0.1, dans l'ordre.

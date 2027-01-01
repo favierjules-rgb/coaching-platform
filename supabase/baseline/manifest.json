@@ -151,7 +151,8 @@
     "20261231120000_force_records_eleve_et_rir_realise.sql",
     "20261231130000_force_mouvements_sbd.sql",
     "20261231140000_force_prescription_intensite.sql",
-    "20261231150000_force_detection_records.sql"
+    "20261231150000_force_detection_records.sql",
+    "20270101100000_force_records_r2_durcissement.sql"
   ],
   "garanties_de_contenu": {
     "insert_de_donnees_metier": 0,

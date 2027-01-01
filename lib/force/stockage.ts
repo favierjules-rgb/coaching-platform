@@ -19,7 +19,9 @@
  * (`auth.uid()`, `now()`) ; les envoyer laisserait croire qu'un client peut
  * les choisir.
  */
+import { currentDate } from "@/lib/clock";
 import type { UniteCharge } from "@/lib/indicateurs-progression";
+import { jourParisien } from "@/lib/nutrition/droit-analyse";
 import type { Database } from "@/types/supabase";
 
 import {
@@ -76,6 +78,27 @@ export type EntreeLue =
 
 const DATE_ISO = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * Durcissement R2 (01/01/2027) : une date AAAA-MM-JJ qui existe au
+ * calendrier. ⚠️ Mesuré : la forme seule laissait passer « 2026-02-30 »,
+ * refusée ensuite par la base avec un message générique.
+ */
+export function dateCalendaireValide(texte: string): boolean {
+  if (!DATE_ISO.test(texte)) return false;
+  const [annee, mois, jour] = texte.split("-").map(Number);
+  const date = new Date(Date.UTC(annee, mois - 1, jour));
+  return date.getUTCFullYear() === annee && date.getUTCMonth() === mois - 1 && date.getUTCDate() === jour;
+}
+
+/**
+ * La date du jour PARISIENNE (fuseau métier du projet), celle que la base
+ * applique (`(now() at time zone 'Europe/Paris')::date`). Une date de
+ * réalisation postérieure est refusée.
+ */
+export function dateDuJourRecords(instant: Date = currentDate()): string {
+  return jourParisien(instant);
+}
+
 function dansLaListe<T extends string>(liste: readonly T[], valeur: unknown): valeur is T {
   return typeof valeur === "string" && (liste as readonly string[]).includes(valeur);
 }
@@ -97,7 +120,7 @@ export function entreeDepuisLigne(ligne: LigneRecord): EntreeLue {
   const brute: unknown = ligne.charge_kg;
   const charge = typeof brute === "number" ? brute : typeof brute === "string" && brute.trim() !== "" ? Number(brute) : Number.NaN;
   if (!chargeDeRecordValide(charge)) return refus("charge-invalide");
-  if (typeof ligne.realise_le !== "string" || !DATE_ISO.test(ligne.realise_le)) return refus("date-invalide");
+  if (typeof ligne.realise_le !== "string" || !dateCalendaireValide(ligne.realise_le)) return refus("date-invalide");
   if (ligne.annule && !ligne.remplace_id) return refus("annulation-sans-cible");
 
   return {
@@ -114,6 +137,8 @@ export function entreeDepuisLigne(ligne: LigneRecord): EntreeLue {
       creeLe: ligne.cree_le,
       remplaceId: ligne.remplace_id,
       annule: ligne.annule,
+      // Absent tant que la migration complémentaire n'est pas appliquée.
+      retablitId: ligne.retablit_id ?? null,
     },
   };
 }
@@ -153,7 +178,12 @@ export interface SaisieRecord {
   readonly remplaceId?: string;
 }
 
-export type MotifSaisieRefusee = "charge-invalide" | "date-invalide" | "motif-trop-long" | "source-non-saisissable";
+export type MotifSaisieRefusee =
+  | "charge-invalide"
+  | "date-invalide"
+  | "date-future"
+  | "motif-trop-long"
+  | "source-non-saisissable";
 
 /** Longueur maximale du motif, identique à la contrainte SQL. */
 export const MOTIF_MAX_CARACTERES = 500;
@@ -168,12 +198,14 @@ export type InsertionPreparee =
  * découverte au retour du serveur. La base reste l'autorité (RLS, contraintes,
  * déclencheurs).
  */
-export function preparerInsertion(saisie: SaisieRecord): InsertionPreparee {
+export function preparerInsertion(saisie: SaisieRecord, aujourdhui: string = dateDuJourRecords()): InsertionPreparee {
   if (!dansLaListe<SourceSaisissable>(SOURCES_SAISISSABLES, saisie.source)) {
     return { ok: false, motif: "source-non-saisissable" };
   }
   if (!chargeDeRecordValide(saisie.chargeKg)) return { ok: false, motif: "charge-invalide" };
-  if (!DATE_ISO.test(saisie.realiseLe)) return { ok: false, motif: "date-invalide" };
+  if (!dateCalendaireValide(saisie.realiseLe)) return { ok: false, motif: "date-invalide" };
+  // Comparaison de chaînes AAAA-MM-JJ : l'ordre lexical est l'ordre du calendrier.
+  if (saisie.realiseLe > aujourdhui) return { ok: false, motif: "date-future" };
   const motif = saisie.motif ?? "";
   if ([...motif].length > MOTIF_MAX_CARACTERES) return { ok: false, motif: "motif-trop-long" };
 
@@ -197,6 +229,10 @@ export function preparerInsertion(saisie: SaisieRecord): InsertionPreparee {
 /**
  * L'annulation d'une entrée : la base recopie elle-même les valeurs de la
  * cible ; celles envoyées ici ne servent qu'à satisfaire la forme de la ligne.
+ *
+ * Durcissement R2 : si la cible est une CORRECTION (elle remplace une autre
+ * entrée), la base transforme cette annulation en RÉTABLISSEMENT de la valeur
+ * précédente (`annule = false`, `retablit_id`), sans rien modifier d'existant.
  */
 export function preparerAnnulation(cible: EntreeRecord, studentId: string, source: SourceSaisissable, motif: string): InsertionPreparee {
   if ([...motif].length > MOTIF_MAX_CARACTERES) return { ok: false, motif: "motif-trop-long" };

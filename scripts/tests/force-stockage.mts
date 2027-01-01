@@ -143,6 +143,10 @@ test("7. Ligne valide → entrée R1 ; la charge par haltère n'est jamais doubl
     creeLe: "2026-11-10T10:00:00Z",
     remplaceId: null,
     annule: false,
+    // ⚠️ Ajouté consciemment (durcissement R2, 01/01/2027) : champ de
+    // traçabilité du rétablissement ; `null` quand la colonne est absente
+    // (migration complémentaire non appliquée) ou vide.
+    retablitId: null,
   });
 });
 

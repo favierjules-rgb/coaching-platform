@@ -7,7 +7,7 @@ import { parseFlexibleDecimal } from "@/lib/cardio-feedback";
 import type { UniteCharge } from "@/lib/indicateurs-progression";
 import type { EntreeRecord, SourceRecord, StatutRecord, TypeRecord } from "@/lib/force/records";
 import type { DesignationsLues, NatureTotal, TotalSbd } from "@/lib/force/sbd";
-import type { SaisieRecord, SourceSaisissable } from "@/lib/force/stockage";
+import { dateDuJourRecords, type SaisieRecord, type SourceSaisissable } from "@/lib/force/stockage";
 import {
   CATEGORIES_RECORDS,
   LIBELLES_CATEGORIE,
@@ -67,8 +67,13 @@ export function BadgeStatut({ statut }: { readonly statut: StatutRecord }) {
   );
 }
 
+/**
+ * Durcissement R2 : la date du jour PARISIENNE, celle que la base applique.
+ * ⚠️ Mesuré : `toISOString()` donnait la date UTC — la veille, entre minuit et
+ * 1 h (2 h en été) à Paris.
+ */
 function aujourdhui(): string {
-  return new Date().toISOString().slice(0, 10);
+  return dateDuJourRecords();
 }
 
 /* ─── Formulaire : saisie neuve ou correction ─── */
@@ -177,7 +182,7 @@ export function FormulaireRecord({
       </label>
       <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wide text-muted-foreground">
         Date de réalisation
-        <input type="date" value={valeurs.realiseLe} onChange={(e) => maj({ realiseLe: e.target.value })} className={champ} />
+        <input type="date" value={valeurs.realiseLe} max={aujourdhui()} onChange={(e) => maj({ realiseLe: e.target.value })} className={champ} />
       </label>
       <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wide text-muted-foreground sm:col-span-2">
         Motif (facultatif)
@@ -202,7 +207,7 @@ export function FormulaireRecord({
 
 /* ─── Annulation ─── */
 
-function FormulaireAnnulation({
+export function FormulaireAnnulation({
   cible,
   enCours,
   onAnnuler,
@@ -224,7 +229,10 @@ function FormulaireAnnulation({
   return (
     <form onSubmit={soumettre} className="mt-3 flex flex-col gap-2 rounded-card border border-border bg-surface-soft/40 p-4" data-formulaire-record="annulation">
       <p className="text-xs text-muted-foreground">
-        Annuler l&apos;entrée du {dateFr(cible.realiseLe)} ({chargeAffichee(cible.chargeKg, cible.unite)}). Elle reste visible dans l&apos;historique, marquée annulée.
+        Annuler l&apos;entrée du {dateFr(cible.realiseLe)} ({chargeAffichee(cible.chargeKg, cible.unite)}).{" "}
+        {cible.remplaceId
+          ? "C'est une correction : la valeur qu'elle remplaçait sera rétablie par une nouvelle entrée. Rien n'est effacé de l'historique."
+          : "Elle reste visible dans l'historique, marquée annulée."}
       </p>
       <input value={motif} maxLength={500} onChange={(e) => setMotif(e.target.value)} placeholder="Motif (facultatif)" className={champ} />
       {erreur && (
@@ -248,6 +256,7 @@ function FormulaireAnnulation({
 
 function natureEntree(entree: EntreeRecord): string {
   if (entree.annule) return "Annulation";
+  if (entree.retablitId) return "Rétablissement";
   if (entree.remplaceId) return "Correction";
   return "Saisie";
 }

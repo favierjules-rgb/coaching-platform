@@ -43,7 +43,10 @@ RETOUR="$RACINE/docs/force-r2-retour-arriere.sql"
 MIGRATION_R3="$RACINE/supabase/migrations/20261231130000_force_mouvements_sbd.sql"
 CHECKLIST_R3="$RACINE/supabase/tests/force_sbd_r3_checklist.sql"
 RETOUR_R3="$RACINE/docs/force-r3-retour-arriere.sql"
-for f in "$MIGRATION" "$CHECKLIST" "$RETOUR" "$MIGRATION_R3" "$CHECKLIST_R3" "$RETOUR_R3"; do [ -f "$f" ] || { echo "introuvable : $f"; exit 2; }; done
+MIGRATION_D="$RACINE/supabase/migrations/20270101100000_force_records_r2_durcissement.sql"
+CHECKLIST_D="$RACINE/supabase/tests/force_records_r2_durcissement_checklist.sql"
+RETOUR_D="$RACINE/docs/force-r2-durcissement-retour-arriere.sql"
+for f in "$MIGRATION" "$CHECKLIST" "$RETOUR" "$MIGRATION_R3" "$CHECKLIST_R3" "$RETOUR_R3" "$MIGRATION_D" "$CHECKLIST_D" "$RETOUR_D"; do [ -f "$f" ] || { echo "introuvable : $f"; exit 2; }; done
 
 trouver_bin() {
   if [ -n "${PG_BIN:-}" ] && [ -x "$PG_BIN/initdb" ]; then echo "$PG_BIN"; return; fi
@@ -70,6 +73,7 @@ cluster_neuf() {
 }
 cluster_neuf
 Q() { "$BIN/psql" -h "$SOCK" -p 54399 -U postgres -X "$@"; }
+appliquer() { { echo 'begin;'; cat "$1"; echo; echo 'commit;'; } | Q -v ON_ERROR_STOP=1 -q >"$TMP/$2.log" 2>&1; }
 
 installer_socle() {
 etape "Socle (objets référencés par les migrations, aucune donnée réelle)"
@@ -176,6 +180,13 @@ ECHECS=0
 etape() { echo "── $1"; }
 verdict() { if [ "$1" -eq 0 ]; then echo "   ok - $2"; else echo "   ÉCHEC - $2"; ECHECS=$((ECHECS + 1)); fi; }
 
+# PHASES : « r2r3 », « durcissement », ou les deux (défaut). Permet de lancer
+# chaque moitié séparément quand l'environnement limite la durée d'une
+# commande ; le contenu des contrôles est identique.
+PHASES="${PHASES:-r2r3 durcissement}"
+phase() { case " $PHASES " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+
+if phase r2r3; then
 installer_socle
 
 schema_signature() {
@@ -218,7 +229,6 @@ echo
 etape "PHASE R3 — second cluster neuf"
 cluster_neuf
 installer_socle
-appliquer() { { echo 'begin;'; cat "$1"; echo; echo 'commit;'; } | Q -v ON_ERROR_STOP=1 -q >"$TMP/$2.log" 2>&1; }
 appliquer "$MIGRATION" r2; verdict $? "migration R2 appliquée"
 APRES_R2="$(schema_signature)"
 appliquer "$MIGRATION_R3" r3; verdict $? "migration R3 appliquée"
@@ -247,6 +257,81 @@ NB_OK=$(grep -c 'NOTICE:  ok - ' "$TMP/checklist-r2-bis.log")
 verdict $CODE "checklist R2 exécutée jusqu'au bout avec R3 appliqué"
 [ "$NB_OK" -eq 76 ]; verdict $? "76 contrôles R2 réussis avec R3 appliqué (obtenu : $NB_OK)"
 
+fi
+
+if phase durcissement; then
 echo
-if [ "$ECHECS" -eq 0 ]; then echo "BANC FORCE R2 + R3 : TOUT EST VERT"; exit 0; fi
-echo "BANC FORCE R2 + R3 : $ECHECS ÉCHEC(S)"; exit 1
+etape "PHASE DURCISSEMENT R2 (migration 20270101100000)"
+# Signature RICHE : le durcissement remplace le CORPS de deux fonctions et
+# ajoute des déclencheurs et des révocations ; la signature courte ci-dessus
+# (noms de fonctions seulement) ne les verrait pas.
+signature_riche() {
+  Q -At -c "select string_agg(x, E'\n' order by x) from (
+    select 'T '||table_schema||'.'||table_name||'.'||column_name||':'||data_type||':'||is_nullable as x from information_schema.columns where table_schema = 'public'
+    union all select 'P '||tablename||' '||policyname||' '||cmd||' '||coalesce(qual,'')||' '||coalesce(with_check,'') from pg_policies where schemaname = 'public'
+    union all select 'C '||conrelid::regclass::text||' '||conname||' '||pg_get_constraintdef(oid) from pg_constraint where connamespace = 'public'::regnamespace
+    union all select 'F '||p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(array_to_string(p.proacl, ','), '') from pg_proc p where p.pronamespace = 'public'::regnamespace
+    union all select 'I '||indexdef from pg_indexes where schemaname = 'public'
+    union all select 'G '||table_name||' '||grantee||' '||privilege_type from information_schema.role_table_grants where table_schema = 'public'
+    union all select 'D '||tgrelid::regclass::text||' '||tgname||' '||md5(pg_get_triggerdef(oid)) from pg_trigger where not tgisinternal) s"
+}
+cluster_neuf
+installer_socle
+appliquer "$MIGRATION" d-r2; verdict $? "migration R2 appliquée"
+SIG_R2="$(signature_riche)"
+[ "$(printf '%s\n' "$SIG_R2" | grep -c '^D student_strength_records ')" -eq 2 ]; verdict $? "signature riche non vide (deux déclencheurs R2 décrits)"
+appliquer "$MIGRATION_D" d-d; verdict $? "migration de durcissement appliquée"
+SIG_D="$(signature_riche)"
+[ "$SIG_D" != "$SIG_R2" ]; verdict $? "le durcissement change bien le catalogue"
+Q -q -f "$CHECKLIST" >"$TMP/checklist-r2-d.log" 2>&1; CODE=$?
+NB_OK=$(grep -c 'NOTICE:  ok - ' "$TMP/checklist-r2-d.log")
+verdict $CODE "checklist R2 exécutée jusqu'au bout avec le durcissement"
+[ "$NB_OK" -eq 76 ]; verdict $? "76 contrôles R2 réussis avec le durcissement (obtenu : $NB_OK)"
+grep -E 'ECHEC|ERROR' "$TMP/checklist-r2-d.log" | sed 's/^/   /' | head -5
+
+cluster_neuf
+installer_socle
+appliquer "$MIGRATION" d2-r2; appliquer "$MIGRATION_D" d2-d
+Q -q -f "$CHECKLIST_D" >"$TMP/checklist-d.log" 2>&1; CODE=$?
+grep -o 'ok - .*' "$TMP/checklist-d.log" | sed 's/^/   /'
+NB_OK=$(grep -c 'NOTICE:  ok - ' "$TMP/checklist-d.log")
+verdict $CODE "checklist du durcissement exécutée jusqu'au bout"
+[ "$NB_OK" -eq 40 ]; verdict $? "40 contrôles du durcissement réussis (obtenu : $NB_OK)"
+grep -E 'ECHEC|ERROR' "$TMP/checklist-d.log" | sed 's/^/   /' | head -5
+
+etape "Retour arrière du durcissement"
+cluster_neuf
+installer_socle
+appliquer "$MIGRATION" d3-r2; SIG_R2="$(signature_riche)"
+appliquer "$MIGRATION_D" d3-d; SIG_D="$(signature_riche)"
+Q -v ON_ERROR_STOP=1 -q -f "$RETOUR_D" >"$TMP/retour-d.log" 2>&1
+verdict $? "retour arrière du durcissement appliqué"
+[ "$(signature_riche)" = "$SIG_R2" ]; verdict $? "catalogue après retour arrière = catalogue après R2 (corps des fonctions, déclencheurs et privilèges compris)"
+appliquer "$MIGRATION_D" d3-rejeu; verdict $? "durcissement rejoué après retour arrière"
+[ "$(signature_riche)" = "$SIG_D" ]; verdict $? "catalogue après rejeu = catalogue après la première application"
+# Un rétablissement existe : le retour arrière doit REFUSER, sans rien modifier.
+Q -v ON_ERROR_STOP=1 -q >"$TMP/d3-retablissement.log" 2>&1 <<'SQL'
+insert into public.student_strength_records (id, student_id, exercise_library_id, type_record, charge_kg, unite_charge, statut, source, realise_le)
+  values ('33333333-0000-4000-8000-0000000000a0', 'b0000000-0000-4000-8000-00000000000a', 'e1000000-0000-4000-8000-000000000001', '1rm', 100, 'totale', 'reel', 'coach', '2026-10-01');
+insert into public.student_strength_records (id, student_id, exercise_library_id, type_record, charge_kg, unite_charge, statut, source, realise_le, remplace_id)
+  values ('33333333-0000-4000-8000-0000000000c0', 'b0000000-0000-4000-8000-00000000000a', 'e1000000-0000-4000-8000-000000000001', '1rm', 105, 'totale', 'reel', 'coach', '2026-10-01', '33333333-0000-4000-8000-0000000000a0');
+insert into public.student_strength_records (student_id, exercise_library_id, type_record, charge_kg, unite_charge, statut, source, realise_le, remplace_id, annule)
+  values ('b0000000-0000-4000-8000-00000000000a', 'e1000000-0000-4000-8000-000000000001', '1rm', 1, 'totale', 'reel', 'coach', '2026-10-01', '33333333-0000-4000-8000-0000000000c0', true);
+SQL
+verdict $? "un rétablissement créé"
+Q -v ON_ERROR_STOP=1 -q -f "$RETOUR_D" >"$TMP/retour-d-refus.log" 2>&1
+[ $? -ne 0 ] && grep -q "Retour arrière refusé" "$TMP/retour-d-refus.log"; verdict $? "retour arrière refusé tant qu'un rétablissement existe"
+[ "$(signature_riche)" = "$SIG_D" ]; verdict $? "refus : catalogue inchangé"
+
+etape "R3 par-dessus le durcissement"
+cluster_neuf
+installer_socle
+appliquer "$MIGRATION" d4-r2; appliquer "$MIGRATION_D" d4-d; appliquer "$MIGRATION_R3" d4-r3; verdict $? "R3 appliquée après le durcissement"
+Q -q -f "$CHECKLIST_R3" >"$TMP/checklist-r3-d.log" 2>&1; CODE=$?
+NB_OK=$(grep -c 'NOTICE:  ok - ' "$TMP/checklist-r3-d.log")
+[ "$CODE" -eq 0 ] && [ "$NB_OK" -eq 31 ]; verdict $? "31 contrôles R3 réussis avec le durcissement (obtenu : $NB_OK)"
+fi
+
+echo
+if [ "$ECHECS" -eq 0 ]; then echo "BANC FORCE R2 + R3 + DURCISSEMENT : TOUT EST VERT"; exit 0; fi
+echo "BANC FORCE R2 + R3 + DURCISSEMENT : $ECHECS ÉCHEC(S)"; exit 1
