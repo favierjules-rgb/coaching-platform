@@ -394,7 +394,7 @@ export function ExerciseVideoField({
           type="button"
           disabled={occupe}
           onClick={() => champFichier.current?.click()}
-          className="pressable flex min-h-11 items-center gap-1.5 rounded-control border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:px-3 sm:text-[11px] sm:uppercase sm:tracking-widest"
+          className="pressable flex min-h-11 items-center gap-1.5 rounded-control border border-border px-2.5 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:px-3 sm:text-[11px] sm:uppercase sm:tracking-widest"
         >
           {occupe ? (
             <Loader2 size={13} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
@@ -406,13 +406,11 @@ export function ExerciseVideoField({
           ) : etat.phase === "envoi" ? (
             "Envoi…"
           ) : (
-            // Lot R6 : libellé court sur téléphone (trois actions sur une
-            // ligne) ; le libellé complet reste le nom accessible du bouton.
+            // Lot R6 : libellé court à TOUTES les largeurs (trois actions sur
+            // une ligne) ; le libellé complet reste le nom accessible.
             <>
-              <span aria-hidden="true" className="sm:hidden">
-                Importer
-              </span>
-              <span className="sr-only sm:not-sr-only">Importer une vidéo</span>
+              <span aria-hidden="true">Importer</span>
+              <span className="sr-only">Importer une vidéo</span>
             </>
           )}
         </button>
@@ -422,13 +420,11 @@ export function ExerciseVideoField({
             type="button"
             disabled={occupe}
             onClick={() => void demarrerCapture()}
-            className="pressable flex min-h-11 items-center gap-1.5 rounded-control border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:px-3 sm:text-[11px] sm:uppercase sm:tracking-widest"
+            className="pressable flex min-h-11 items-center gap-1.5 rounded-control border border-border px-2.5 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:px-3 sm:text-[11px] sm:uppercase sm:tracking-widest"
           >
             <Camera size={13} aria-hidden="true" />
-            <span aria-hidden="true" className="sm:hidden">
-              Filmer
-            </span>
-            <span className="sr-only sm:not-sr-only">Filmer {FEEDBACK_VIDEO_MAX_SECONDS} s</span>
+            <span aria-hidden="true">Filmer</span>
+            <span className="sr-only">Filmer {FEEDBACK_VIDEO_MAX_SECONDS} s</span>
           </button>
         )}
         {actionsSupplementaires}

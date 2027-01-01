@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, PlayCircle } from "lucide-react";
+import { Check, Crown, PlayCircle } from "lucide-react";
 
 import { VideoPlayerModal } from "@/components/shared/VideoPlayerModal";
 import {
@@ -164,6 +164,14 @@ interface ExerciseFeedbackCardProps {
  * monochrome : le repère demandé par le cahier des charges R6. Transition de
  * couleur courte, coupée si l'utilisateur demande moins de mouvement.
  */
+// Lot R6 — colonnes d'UNE série, partagées par la ligne des champs et par
+// les lignes de repère (prescription, dernières perfs) : [numéro | charge |
+// reps | RPE ou RIR | icône de validation]. Le numéro n'a plus que la place
+// de ses chiffres (l'icône est passée en fin de ligne) ; la dernière colonne
+// existe même vide, pour que toutes les séries restent alignées.
+const COLONNES_SERIE =
+  "grid-cols-[1.25rem_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_1rem] gap-1.5 sm:grid-cols-[1.5rem_1fr_1fr_84px_1.25rem] sm:gap-2";
+
 const CADRE_ETAT = {
   vide: "border-border/60",
   incomplete: "border-border/60",
@@ -465,38 +473,21 @@ export function ExerciseFeedbackCard({
                 className={`group flex flex-col gap-1 rounded-control border px-1.5 py-1.5 transition-colors duration-150 motion-reduce:transition-none sm:px-2 ${etatSerieCourante ? CADRE_ETAT[etatSerieCourante] : "border-transparent"}`}
               >
                 {(enonceDeSerie || detailDeSerie) && (
-                  <div className="grid grid-cols-1 sm:grid-cols-[72px_1fr]">
-                    <span className="hidden sm:block" aria-hidden="true" />
-                    <span data-prescription-serie={set.setNumber} className="block min-w-0 text-xs leading-snug sm:text-center">
+                  <div className={`grid ${COLONNES_SERIE}`}>
+                    <span data-prescription-serie={set.setNumber} className="col-span-3 col-start-2 block min-w-0 text-center text-xs leading-snug">
                       {enonceDeSerie && <span className="font-medium text-foreground">Prescrit : {enonceDeSerie}</span>}
                       {enonceDeSerie && detailDeSerie && " — "}
                       {detailDeSerie && <span className="text-muted-foreground">{detailDeSerie}</span>}
                     </span>
                   </div>
                 )}
-                {previousLabel && (
-                  // Alignée sur le groupe de champs : sur ≥ sm, la colonne
-                  // libellé est sautée et le texte est centré au-dessus des
-                  // trois champs de CETTE série. Sur mobile, pleine largeur,
-                  // retour à la ligne propre (leading-snug, jamais de
-                  // débordement).
-                  <div className="grid grid-cols-1 sm:grid-cols-[72px_1fr]">
-                    <span className="hidden sm:block" aria-hidden="true" />
-                    <span
-                      aria-label={`Dernières performances série ${set.setNumber}`}
-                      className="block min-w-0 text-xs leading-snug text-muted-foreground/70 sm:text-center"
-                    >
-                      Dernières perfs : {previousLabel}
-                    </span>
-                  </div>
-                )}
                 <div
                   {...(position === 0 ? { "data-guide": "seance-serie" } : {})}
                   // Lot R6 : UNE LIGNE PAR SÉRIE, même sur téléphone —
-                  // [libellé | charge | reps | RPE ou RIR].
-                  // Colonne du numéro ÉTROITE et FIXE : toutes les lignes
-                  // s'alignent, et la charge garde la place de son repère.
-                  className="grid grid-cols-[2rem_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)] items-center gap-1.5 sm:grid-cols-[72px_1fr_1fr_84px] sm:gap-2"
+                  // [numéro | charge | reps | RPE ou RIR | icône].
+                  // Colonnes ÉTROITES et FIXES aux deux bouts : toutes les
+                  // lignes s'alignent, et la charge garde la place de son repère.
+                  className={`grid ${COLONNES_SERIE} items-center`}
                 >
                   <span
                     {...(etatSerieCourante ? { "data-etat-serie": etatSerieCourante } : {})}
@@ -506,16 +497,12 @@ export function ExerciseFeedbackCard({
                         par les lecteurs d'écran. */}
                     <span className="sr-only">Série </span>
                     {set.setNumber}
-                    {/* Lots R4 et R6 — la coche apparaît d'elle-même dès que
-                        les champs obligatoires sont renseignés et lisibles ;
-                        aucune action de l'élève, aucune animation. */}
+                    {/* Lots R4 et R6 — l'état est lu avec le numéro ; l'icône
+                        visible est en fin de ligne (dernière colonne). */}
                     {(etatSerieCourante === "terminee" || etatSerieCourante === "terminee-doree") && (
-                      <>
-                        <Check size={14} aria-hidden="true" />
-                        <span className="sr-only">
-                          {etatSerieCourante === "terminee-doree" ? "terminée, charge la plus lourde" : "terminée"}
-                        </span>
-                      </>
+                      <span className="sr-only">
+                        {etatSerieCourante === "terminee-doree" ? "terminée, charge la plus lourde" : "terminée"}
+                      </span>
                     )}
                     {etatSerieCourante === "incomplete" && <span className="sr-only">à compléter</span>}
                   </span>
@@ -640,7 +627,34 @@ export function ExerciseFeedbackCard({
                     className={`${champ} text-center sm:text-left`}
                   />
                   )}
+                  {/* Lot R6 — icône de validation EN FIN de série, derrière le
+                      RPE ou le RIR : coche verte pour une série terminée,
+                      petite couronne dorée pour la série la plus lourde. Elle
+                      apparaît d'elle-même, sans action ni animation. La
+                      cellule existe même vide : les colonnes restent alignées. */}
+                  <span
+                    aria-hidden="true"
+                    data-icone-serie={set.setNumber}
+                    className={`flex items-center justify-center ${etatSerieCourante ? TEXTE_ETAT[etatSerieCourante] : ""}`}
+                  >
+                    {etatSerieCourante === "terminee" && <Check size={14} />}
+                    {etatSerieCourante === "terminee-doree" && <Crown size={14} />}
+                  </span>
                 </div>
+                {previousLabel && (
+                  // Lot R6 : SOUS la série, mêmes colonnes que les champs et
+                  // centré sur eux — la colonne du numéro et celle de l'icône
+                  // restent vides, le texte ne se décale jamais. Retour à la
+                  // ligne propre (leading-snug, jamais de débordement).
+                  <div className={`grid ${COLONNES_SERIE}`}>
+                    <span
+                      aria-label={`Dernières performances série ${set.setNumber}`}
+                      className="col-span-3 col-start-2 block min-w-0 text-center text-xs leading-snug text-muted-foreground/70"
+                    >
+                      Dernières perfs : {previousLabel}
+                    </span>
+                  </div>
+                )}
                 {/* Lot R6 — message explicite : pourquoi la série reste grise
                     (même règle que la validation finale). Masqué tant que
                     l'élève saisit dans CETTE série, pour ne pas le couper. */}

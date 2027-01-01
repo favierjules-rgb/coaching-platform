@@ -93,8 +93,15 @@ type R6 = {
   dialogueVideoOuvert: () => boolean;
   monterCarteActions: (largeur: number) => Promise<void>;
   ligneActions: () => { libelles: string[]; hauts: number[]; deborde: boolean };
+  monterCarteSeries: (largeur: number) => void;
+  geometrieCarteSeries: () => GeometrieSerie[];
   actionTactile: () => string;
   largeurPage: () => { scrollWidth: number; innerWidth: number };
+};
+type GeometrieSerie = {
+  cadreGauche: number; cadreDroite: number; chargeGauche: number; dernierDroite: number; champsBas: number;
+  iconeGauche: number | null; iconeClasse: string; iconeDansLigne: boolean;
+  repere: { haut: number; gauche: number; droite: number } | null;
 };
 const appel = <T,>(page: Page, methode: keyof R6, ...args: unknown[]) =>
   page.evaluate(([m, a]) => (window as unknown as { __r6: Record<string, (...x: unknown[]) => unknown> }).__r6[m as string](...(a as unknown[])), [methode, args] as const) as Promise<T>;
@@ -129,6 +136,26 @@ async function taper(page: Page, suite: string) {
     if (i > 0) await page.keyboard.press("Tab");
     if (morceaux[i]) await page.keyboard.type(morceaux[i], { delay: 0 });
   }
+}
+/** Retour de contrôle du 01/01/2027 : icône en fin de série, numéro collé aux champs, repère sous la série et centré. */
+async function verifierSeries(page: Page, largeur: number) {
+  await appel(page, "monterCarteSeries", largeur);
+  const series = await appel<GeometrieSerie[]>(page, "geometrieCarteSeries");
+  assert.equal(series.length, 2);
+  series.forEach((s, i) => {
+    const n = i + 1;
+    assert.ok(s.iconeDansLigne && s.iconeGauche !== null && s.iconeGauche >= s.dernierDroite, `série ${n} : icône APRÈS le champ RPE (icône ${s.iconeGauche}, champ ${s.dernierDroite})`);
+    assert.match(s.iconeClasse, i === 0 ? /lucide-check/ : /lucide-crown/, `série ${n} : ${i === 0 ? "coche" : "couronne"}`);
+    const gauche = s.chargeGauche - s.cadreGauche;
+    const droite = s.cadreDroite - s.dernierDroite;
+    assert.ok(gauche <= 42, `série ${n} : ${gauche.toFixed(1)} px entre le bord et la charge (numéro compris)`);
+    assert.ok(Math.abs(gauche - droite) <= 6, `série ${n} : champs centrés dans le cadre (gauche ${gauche.toFixed(1)} px, droite ${droite.toFixed(1)} px)`);
+    assert.ok(s.repere, `série ${n} : repère « Dernières perfs »`);
+    assert.ok(s.repere!.haut >= s.champsBas - 0.5, `série ${n} : repère SOUS les champs (${s.repere!.haut} / ${s.champsBas})`);
+    const centreTexte = (s.repere!.gauche + s.repere!.droite) / 2;
+    const centreChamps = (s.chargeGauche + s.dernierDroite) / 2;
+    assert.ok(Math.abs(centreTexte - centreChamps) <= 2, `série ${n} : repère centré sur les champs (écart ${(centreTexte - centreChamps).toFixed(1)} px)`);
+  });
 }
 const quitterLeChamp = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
@@ -276,6 +303,25 @@ console.log("\n── Téléphone étroit 360 px ──");
   });
   await test("R6-B15 — « Importer », « Filmer » et « Remplacer » sur UNE ligne, sans débordement (carte de 340 px)", async () => {
     await appel(page, "monterCarteActions", 340);
+    const ligne = await appel<{ libelles: string[]; hauts: number[]; deborde: boolean }>(page, "ligneActions");
+    assert.ok(ligne.libelles.length >= 2 && ligne.libelles.includes("Importer") && ligne.libelles.includes("Remplacer"), `lu : ${JSON.stringify(ligne.libelles)}`);
+    assert.equal(new Set(ligne.hauts).size, 1, `une seule ligne, lu : ${JSON.stringify(ligne.hauts)}`);
+    assert.equal(ligne.deborde, false);
+  });
+  await test("R6-B17 — carte de 340 px : icône en fin de série (coche, couronne), numéro collé aux champs, « Dernières perfs » sous la série et centré", async () => {
+    await verifierSeries(page, 340);
+  });
+  await page.context().close();
+}
+
+console.log("\n── Tablette 768 px (grille ≥ sm) ──");
+{
+  const page = await ouvrir(768);
+  await test("R6-B18 — carte de 560 px : mêmes garanties avec la grille large", async () => {
+    await verifierSeries(page, 560);
+  });
+  await test("R6-B19 — « Importer », « Filmer » et « Remplacer » sur UNE ligne en grand écran (carte de 560 px)", async () => {
+    await appel(page, "monterCarteActions", 560);
     const ligne = await appel<{ libelles: string[]; hauts: number[]; deborde: boolean }>(page, "ligneActions");
     assert.ok(ligne.libelles.length >= 2 && ligne.libelles.includes("Importer") && ligne.libelles.includes("Remplacer"), `lu : ${JSON.stringify(ligne.libelles)}`);
     assert.equal(new Set(ligne.hauts).size, 1, `une seule ligne, lu : ${JSON.stringify(ligne.hauts)}`);

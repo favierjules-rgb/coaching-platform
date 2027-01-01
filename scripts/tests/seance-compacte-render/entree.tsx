@@ -5,6 +5,7 @@
  * « brouillon rouvert ».
  */
 import { createRoot, type Root } from "react-dom/client";
+import { flushSync } from "react-dom";
 import { createElement } from "react";
 
 import { SessionCarousel } from "@/components/student/SessionCarousel";
@@ -113,6 +114,47 @@ const harnais = {
         })),
     );
     await new Promise((ok) => setTimeout(ok, 150));
+  },
+  /**
+   * Retour de contrôle du 01/01/2027 : une carte à deux séries remplies
+   * (verte puis dorée) avec « Dernières perfs » sur chacune. Rendu SYNCHRONE
+   * (flushSync) : aucune attente arbitraire.
+   */
+  monterCarteSeries(largeur: number) {
+    const racineCarte = nouvelleRacine();
+    flushSync(() => racineCarte.render(
+      createElement("div", { style: { width: `${largeur}px` } },
+        createElement(ExerciseFeedbackCard, {
+          exercise: exercice("ex-a", "Leg extension", 0) as unknown as Exercise,
+          index: 0,
+          feedback: { studentId: "e", sessionId: "s", exerciseId: "ex-a", exerciseName: "Leg extension", rpe: null, comment: "",
+            sets: [["47", "14"], ["56", "12"]].map(([charge, reps], i) => ({ studentId: "e", sessionId: "s", exerciseId: "ex-a", setNumber: i + 1, loadUsed: charge, repsDone: reps, rpe: "" })) },
+          previous: { sets: { 1: { loadUsed: "47", repsDone: "14", rpe: null }, 2: { loadUsed: "47", repsDone: "12", rpe: null } }, exerciseRpe: null, performedAt: null, matchedBy: "name" },
+          etatsSeries: ["terminee", "terminee-doree"],
+          onSetChange: () => {}, onCommentChange: () => {},
+        } as never)),
+    ));
+  },
+  /** Géométrie mesurée de chaque série de la carte montée seule. */
+  geometrieCarteSeries() {
+    const boite = (e: Element) => e.getBoundingClientRect();
+    const texte = (e: Element) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+    return Array.from(document.querySelectorAll<HTMLElement>("#racine [data-serie-cadre]")).map((cadre) => {
+      const ligne = cadre.querySelector<HTMLElement>("[data-etat-serie]")!.parentElement!;
+      const champs = Array.from(ligne.querySelectorAll("input")).map(boite);
+      const icone = cadre.querySelector<HTMLElement>("[data-icone-serie]");
+      const repere = cadre.querySelector<HTMLElement>("[aria-label^='Dernières performances']");
+      const t = repere ? texte(repere) : null;
+      return {
+        cadreGauche: boite(cadre).left, cadreDroite: boite(cadre).right,
+        chargeGauche: champs[0].left, dernierDroite: champs[champs.length - 1].right,
+        champsBas: Math.max(...champs.map((c) => c.bottom)),
+        iconeGauche: icone ? boite(icone).left : null,
+        iconeClasse: icone?.querySelector("svg")?.getAttribute("class") ?? "",
+        iconeDansLigne: icone?.parentElement === ligne,
+        repere: t ? { haut: t.top, gauche: t.left, droite: t.right } : null,
+      };
+    });
   },
   ligneActions() {
     const boutons = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).filter((b) =>

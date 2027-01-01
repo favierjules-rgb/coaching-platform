@@ -42,8 +42,8 @@ interface ExerciseSubstitutionPickerProps {
   chargerRemplacants?: ChargeurRemplacants;
   /**
    * Lot R6 — monté DANS la ligne des actions de séance (à côté d'« Importer »
-   * et « Filmer ») : le bouton fermé perd sa marge et prend un libellé court
-   * sur téléphone ; ouvert, remplacé ou sans remplaçant possible, le contenu
+   * et « Filmer ») : le bouton fermé perd sa marge et prend le libellé court
+   * « Remplacer » à toutes les largeurs ; ouvert, remplacé ou sans remplaçant possible, le contenu
    * occupe toute la largeur de la ligne.
    */
   dansLigne?: boolean;
@@ -118,17 +118,15 @@ export function ExerciseSubstitutionPicker({
         onClick={() => void ouvrir()}
         className={
           dansLigne
-            ? "pressable flex min-h-11 items-center gap-1.5 rounded-control border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:gap-2 sm:px-3 sm:text-[11px] sm:uppercase sm:tracking-widest"
+            ? "pressable flex min-h-11 items-center gap-1.5 rounded-control border border-border px-2.5 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:gap-2 sm:px-3 sm:text-[11px] sm:uppercase sm:tracking-widest"
             : "pressable mt-3 flex min-h-11 items-center gap-2 rounded-control border border-border px-3 text-[11px] uppercase tracking-widest text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         }
       >
         <Repeat2 size={13} aria-hidden="true" />
         {dansLigne ? (
           <>
-            <span aria-hidden="true" className="sm:hidden">
-              Remplacer
-            </span>
-            <span className="sr-only sm:not-sr-only">Exercice indisponible</span>
+            <span aria-hidden="true">Remplacer</span>
+            <span className="sr-only">Exercice indisponible</span>
           </>
         ) : (
           "Exercice indisponible"

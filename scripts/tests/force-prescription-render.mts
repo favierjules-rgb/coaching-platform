@@ -231,8 +231,10 @@ test("18. coche automatique : série terminée cochée, série entamée « à co
   // ⚠️ ADAPTÉ AU LOT R6, retour de contrôle du 01/01/2027 : le numéro seul à l'écran (« 1 », « 2 »…), « Série » conservé pour les lecteurs d'écran.
   // « à compléter » reste dit (lecteur d'écran) ; le motif visible est porté
   // par `motifsSeries` (voir seance-compacte, B4).
-  assert.match(html, /data-etat-serie="terminee"[^>]*><span class="sr-only">Série <\/span>1<svg[^>]*lucide-check/);
-  assert.match(html, /<span class="sr-only">terminée<\/span>/);
+  // ⚠️ Adapté (retour de contrôle Preview du 01/01/2027) : la coche est passée
+  // en fin de série, après le champ RIR ; l'état reste lu avec le numéro.
+  assert.match(html, /data-etat-serie="terminee"[^>]*><span class="sr-only">Série <\/span>1<span class="sr-only">terminée<\/span><\/span>/);
+  assert.match(html, /data-champ="rir"[^>]*\/><span aria-hidden="true" data-icone-serie="1"[^>]*><svg[^>]*lucide-check/);
   assert.match(html, /data-etat-serie="incomplete"[^>]*><span class="sr-only">Série <\/span>2<span class="sr-only">à compléter<\/span>/);
   assert.match(html, /data-etat-serie="vide"[^>]*><span class="sr-only">Série <\/span>3<\/span>/);
   assert.ok(!/<button[^>]*>[^<]*Valider la série/.test(html), "aucune validation manuelle");

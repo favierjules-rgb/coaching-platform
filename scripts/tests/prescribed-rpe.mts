@@ -270,7 +270,8 @@ await (async () => {
 
   await test("20. mobile et clavier non régressés (grille, champs, mention RPE cible unique)", () => {
     const html = carteHtml({ recommendedRpe: "8-8-9", previousRpe: 8 });
-    assert.equal(html.split("sm:grid-cols-[72px_1fr_1fr_84px]").length - 1, 3, "une grille responsive par série");
+    // ⚠️ Grille adaptée (retour de contrôle Preview du 01/01/2027 : icône de validation déplacée en fin de série (5ᵉ colonne), colonne du numéro réduite).
+    assert.equal(html.split("grid grid-cols-[1.25rem_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_1rem] gap-1.5 sm:grid-cols-[1.5rem_1fr_1fr_84px_1.25rem] sm:gap-2 items-center").length - 1, 3, "une grille responsive par série");
     // `decimal` et non `numeric` depuis feat/nutrition-linebreaks-rpe-halves :
     // le clavier `numeric` d'iOS n'expose ni point ni virgule, ce qui rendait
     // le demi-point insaisissable au doigt.

@@ -179,13 +179,16 @@ test("B1. le NOM ouvre la démonstration : bouton dans le titre, 44 px, jamais u
 test("B2. une ligne par série, numéro seul ; la couleur d'état englobe TOUTE la série (cadre + fond)", () => {
   // Retour de contrôle du 01/01/2027 : plus de liseré, plus de « Série N » à l'écran.
   const html = carte(exercice(), saisie([["80", "5", "8"], ["90", "5", "8"], ["", "5", ""]]), ["terminee", "terminee-doree", "incomplete"]);
-  assert.equal(html.split("grid-cols-[2rem_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)]").length - 1, 3);
+  // ⚠️ Grille adaptée (retour de contrôle Preview du 01/01/2027 : icône de validation déplacée en fin de série (5ᵉ colonne), colonne du numéro réduite).
+  assert.equal(html.split("grid grid-cols-[1.25rem_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_1rem] gap-1.5 sm:grid-cols-[1.5rem_1fr_1fr_84px_1.25rem] sm:gap-2 items-center").length - 1, 3);
   assert.ok(!html.includes("border-l-2"), "aucun liseré latéral");
   assert.match(html, /data-serie-cadre="1" class="group[^"]*rounded-control border[^"]*border-emerald-500\/50 bg-emerald-500\/10"/);
   assert.match(html, /data-serie-cadre="2" class="group[^"]*rounded-control border[^"]*border-amber-400\/60 bg-amber-400\/10"/);
   assert.match(html, /data-serie-cadre="3" class="group[^"]*rounded-control border[^"]*border-border\/60"/);
-  assert.match(html, /data-etat-serie="terminee"[^>]*text-emerald-700[^>]*><span class="sr-only">Série <\/span>1<svg[^>]*lucide-check[\s\S]*?<\/svg><span class="sr-only">terminée<\/span>/);
-  assert.match(html, /data-etat-serie="terminee-doree"[^>]*text-amber-700[^>]*><span class="sr-only">Série <\/span>2<svg[^>]*lucide-check[\s\S]*?<\/svg><span class="sr-only">terminée, charge la plus lourde<\/span>/);
+  // ⚠️ Adapté (retour de contrôle Preview du 01/01/2027) : l'état reste LU avec
+  // le numéro, l'icône visible part en fin de série (voir B7).
+  assert.match(html, /data-etat-serie="terminee"[^>]*text-emerald-700[^>]*><span class="sr-only">Série <\/span>1<span class="sr-only">terminée<\/span><\/span>/);
+  assert.match(html, /data-etat-serie="terminee-doree"[^>]*text-amber-700[^>]*><span class="sr-only">Série <\/span>2<span class="sr-only">terminée, charge la plus lourde<\/span><\/span>/);
   assert.ok(!/>Série \d/.test(html.replace(/<span class="sr-only">Série <\/span>/g, "")), "« Série » n'est jamais visible");
   assert.equal(html.split("terminee-doree").length - 1, 1, "une seule série dorée");
   assert.ok(html.includes("motion-reduce:transition-none"), "la transition de couleur s'efface sur demande");
@@ -218,6 +221,32 @@ test("B4. ce que les séries ne montrent pas reste au résumé (recommandation, 
   assert.ok((partiel.match(/data-guide="seance-prescription"[^>]*>([^<]*)</)?.[1] ?? "").startsWith("3 séries"));
 });
 
+test("B7. icône de validation EN FIN de série : coche verte, petite couronne dorée, cellule vide sinon", () => {
+  const html = carte(exercice(), saisie([["80", "5", "8"], ["90", "5", "8"], ["", "5", ""]]), ["terminee", "terminee-doree", "incomplete"]);
+  // Dernier élément de la ligne, APRÈS le champ RPE de la même série.
+  assert.match(html, /aria-label="RPE série 1[^"]*"[^>]*\/><span aria-hidden="true" data-icone-serie="1" class="[^"]*text-emerald-700[^"]*"><svg[^>]*lucide-check[\s\S]*?<\/svg><\/span><\/div>/);
+  assert.match(html, /aria-label="RPE série 2[^"]*"[^>]*\/><span aria-hidden="true" data-icone-serie="2" class="[^"]*text-amber-700[^"]*"><svg[^>]*lucide-crown[\s\S]*?<\/svg><\/span><\/div>/);
+  assert.match(html, /aria-label="RPE série 3[^"]*"[^>]*\/><span aria-hidden="true" data-icone-serie="3" class="[^"]*"><\/span><\/div>/);
+  assert.equal(html.split("lucide-crown").length - 1, 1, "une seule couronne");
+  assert.equal(html.split("lucide-check").length - 1, 1, "une seule coche");
+  // La cellule du numéro ne contient plus que le chiffre et des textes lus.
+  const numeros = html.match(/data-etat-serie="[^"]*"[^>]*>(?:<span class="sr-only">[^<]*<\/span>|\d)*<\/span>/g) ?? [];
+  assert.equal(numeros.length, 3, "plus aucune icône à côté du numéro");
+});
+
+test("B8. « Dernières perfs » SOUS la série, centré sur les trois champs (mêmes colonnes)", () => {
+  // Le jeu d'essai porte un historique pour la série 1 seulement.
+  const html = carte(exercice(), saisie([["", "", ""], ["", "", ""], ["", "", ""]]), null);
+  assert.equal(html.split("Dernières performances série").length - 1, 1);
+  for (const n of [1]) {
+    const cadre = html.slice(html.indexOf(`data-serie-cadre="${n}"`), n < 3 ? html.indexOf(`data-serie-cadre="${n + 1}"`) : undefined);
+    const repere = cadre.indexOf(`aria-label="Dernières performances série ${n}"`);
+    assert.ok(repere > 0, `repère de la série ${n}`);
+    assert.ok(repere > cadre.lastIndexOf("<input"), `série ${n} : le repère vient APRÈS les champs`);
+    assert.match(cadre, new RegExp(`<div class="grid grid-cols-\\[1\\.25rem[^"]*_1rem\\] gap-1\\.5 sm:grid-cols-\\[1\\.5rem_1fr_1fr_84px_1\\.25rem\\] sm:gap-2"><span aria-label="Dernières performances série ${n}" class="col-span-3 col-start-2 block min-w-0 text-center `));
+  }
+});
+
 test("B5. message explicite sous une série grise — masqué pendant la saisie de CETTE série", () => {
   const html = propre(renderToString(createElement(ExerciseFeedbackCard, {
     exercise: exercice(), index: 0, feedback: saisie([["machine 40", "8", ""], ["80", "5", ""]]), onSetChange: () => {}, onCommentChange: () => {},
@@ -235,8 +264,13 @@ test("B6. « Importer », « Filmer » et le remplacement sur UNE ligne ; libell
   const ligne = html.match(/<div class="flex flex-wrap items-center gap-2"><input type="file"[\s\S]*?<\/div><p/)?.[0] ?? "";
   assert.ok(ligne.includes("Importer une vidéo"), "importer dans la ligne");
   assert.ok(ligne.includes('data-guide="seance-remplacement"') && ligne.includes("Exercice indisponible"), "remplacement dans la même ligne");
-  assert.match(ligne, /<span aria-hidden="true" class="sm:hidden">Importer<\/span><span class="sr-only sm:not-sr-only">Importer une vidéo<\/span>/);
-  assert.match(ligne, /<span aria-hidden="true" class="sm:hidden">Remplacer<\/span><span class="sr-only sm:not-sr-only">Exercice indisponible<\/span>/);
+  // ⚠️ Adapté (retour de contrôle Preview du 01/01/2027, boutons encore sur deux
+  // lignes en largeur ≥ sm) : libellé court à TOUTES les largeurs, libellé
+  // complet pour les lecteurs d'écran, aucun retour à la ligne dans un bouton.
+  assert.match(ligne, /<span aria-hidden="true">Importer<\/span><span class="sr-only">Importer une vidéo<\/span>/);
+  assert.match(ligne, /<span aria-hidden="true">Remplacer<\/span><span class="sr-only">Exercice indisponible<\/span>/);
+  assert.ok(!ligne.includes("sm:not-sr-only") && !/class="sm:hidden"/.test(ligne), "aucun libellé long visible en grand écran");
+  assert.equal(ligne.split("whitespace-nowrap").length - 1, 2, "importer et remplacer ne passent jamais à la ligne");
   // Sans champ vidéo (chemin sans compte), le remplacement reste monté seul, comme avant.
   const seul = propre(renderToString(createElement(ExerciseFeedbackCard, {
     exercise: exercice(), index: 0, feedback: saisie([["", "", ""]]), onSetChange: () => {}, onCommentChange: () => {}, onSubstituteChange: () => {},
