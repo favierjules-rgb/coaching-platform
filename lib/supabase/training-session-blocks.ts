@@ -9,8 +9,15 @@ import {
   parseTrainingExerciseId,
   toOrderedBlocks,
 } from "@/lib/training-blocks";
-import type { AdminWorkoutSession, DerivedSessionType, TrainingBlock } from "@/types";
+import type { AdminWorkoutSession, DerivedSessionType, StrengthExercise, TrainingBlock } from "@/types";
 import type { Database } from "@/types/supabase";
+import {
+  LIBELLES_MOTIF_PRESCRIPTION,
+  lirePrescriptionForce,
+  versRpc,
+  type MotifPrescriptionForce,
+  type PrescriptionForceRpc,
+} from "@/lib/force/prescription";
 
 /**
  * Wrapper du moteur d'écriture canonique multi-blocs (chantier
@@ -139,6 +146,41 @@ export interface SaveTrainingSessionBlocksResult {
  * serait vue comme un champ silencieusement non enregistré selon le chemin
  * emprunté. Le corps reste l'unique source de vérité du format de bloc.
  */
+/**
+ * Prescription d'intensité refusée AVANT le réseau (lot R4). Le message nomme
+ * l'exercice et dit quoi corriger ; rien n'a été envoyé.
+ */
+export class PrescriptionForceInvalide extends Error {
+  readonly exercice: string;
+  readonly motifs: readonly MotifPrescriptionForce[];
+  constructor(exercice: string, motifs: readonly MotifPrescriptionForce[]) {
+    super(
+      `Prescription d'intensité invalide pour « ${exercice || "exercice sans nom"} » : ${motifs
+        .map((motif) => LIBELLES_MOTIF_PRESCRIPTION[motif])
+        .join(" ")} Rien n'a été enregistré.`,
+    );
+    this.name = "PrescriptionForceInvalide";
+    this.exercice = exercice;
+    this.motifs = motifs;
+  }
+}
+
+/**
+ * Le champ `prescription_force` d'un exercice — ou rien.
+ *
+ * ⚠️ LA CLÉ N'EST ÉMISE QUE SI L'EXERCICE PORTE `prescriptionForce`. Absente,
+ * la RPC conserve les colonnes telles quelles : un exercice chargé sans
+ * prescription n'envoie rien de plus qu'avant le lot R4, et la charge envoyée
+ * pour tout l'existant reste identique au mot près. Une prescription retirée
+ * dans le constructeur garde l'objet (mode vide) : elle part en `null`.
+ */
+function champPrescriptionForce(ex: StrengthExercise): { prescription_force?: PrescriptionForceRpc | null } {
+  if (ex.prescriptionForce === undefined) return {};
+  const lue = lirePrescriptionForce(ex.prescriptionForce, { series: ex.sets, rpeCibleLibre: ex.recommendedRpe ?? "" });
+  if (!lue.ok) throw new PrescriptionForceInvalide(ex.name, lue.motifs);
+  return { prescription_force: versRpc(lue.prescription) };
+}
+
 function serializeBlock(block: TrainingBlock): Record<string, unknown> {
   const base = {
     id: block.id,
@@ -171,6 +213,7 @@ function serializeBlock(block: TrainingBlock): Record<string, unknown> {
         notes: ex.notes,
         muscle_group: ex.muscleGroup ?? null,
         exercise_library_id: ex.libraryExerciseId ?? null,
+        ...champPrescriptionForce(ex),
       })),
     };
   }

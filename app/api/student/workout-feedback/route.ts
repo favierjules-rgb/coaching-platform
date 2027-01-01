@@ -4,6 +4,8 @@ import { workoutFeedbackPayloadSchema } from "@/lib/api/schemas/workout-feedback
 import { parseJsonBody } from "@/lib/api/validate";
 import { controlerContenuRetour } from "@/lib/api/workout-feedback-controles";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { detecterRecordsApresRetour } from "@/lib/supabase/detection-records";
 import { saveWorkoutFeedback } from "@/lib/supabase/workout-feedback";
 
 export const dynamic = "force-dynamic";
@@ -94,5 +96,11 @@ export async function POST(request: Request) {
   if (!saved) {
     return NextResponse.json({ error: "Enregistrement impossible." }, { status: 500 });
   }
+  // 6. Lot R5 — détection des records, APRÈS l'enregistrement réussi et
+  //    depuis les séries ENREGISTRÉES. La fonction SQL refuse l'élève : elle
+  //    est appelée avec le client serveur (« server-only »), jamais depuis le
+  //    navigateur. Idempotente ; un échec n'annule pas l'enregistrement et la
+  //    réponse reste exactement celle d'avant.
+  await detecterRecordsApresRetour(createSupabaseAdminClient(), saved.id);
   return NextResponse.json({ feedback: saved });
 }

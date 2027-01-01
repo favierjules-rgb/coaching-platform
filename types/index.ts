@@ -1,5 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 
+import type { PrescriptionForceTexte } from "@/lib/force/prescription";
+
 export interface NavLink {
   label: string;
   href: string;
@@ -158,6 +160,12 @@ export interface Exercise {
    * historique reste cantonné à la ligne « Dernières perfs ».
    */
   recommendedRpe?: string | null;
+  /**
+   * Prescription d'intensité structurée (lot R4) — voir
+   * `lib/force/prescription.ts`. Absente : exercice sans prescription
+   * structurée, c'est-à-dire tout l'existant.
+   */
+  prescriptionForce?: PrescriptionForceTexte;
 }
 
 export interface WorkoutSession {
@@ -224,6 +232,12 @@ export interface ExerciseSetFeedback {
    * désormais par série et s'enregistre dans exercise_set_feedback.rpe.
    */
   rpe: string;
+  /**
+   * RIR RÉALISÉ de la série (lot R4), valeur de champ (« » ou absent = non
+   * saisi). Distinct du RIR prescrit, jamais prérempli avec lui. Absent des
+   * brouillons antérieurs au lot R4 : lu comme « ».
+   */
+  rir?: string;
 }
 
 /**
@@ -869,6 +883,13 @@ export interface AdminExercise {
    * exercice créé en texte libre ou avant ce chantier.
    */
   libraryExerciseId?: string;
+  /**
+   * Prescription d'intensité structurée (lot R4, colonnes `intensite_*`,
+   * `charges_directes_kg`, `charge_unite`) — forme éditable, voir
+   * `lib/force/prescription.ts`. Absente : aucune prescription structurée,
+   * et la clé n'est alors pas envoyée à l'enregistrement (colonnes conservées).
+   */
+  prescriptionForce?: PrescriptionForceTexte;
 }
 
 /** Type de séance (V3 cardio) — voir workout_sessions.session_type. */
@@ -1551,6 +1572,11 @@ export interface AdminExerciseFeedbackEntry {
    */
   rpe: number | null;
   /**
+   * RIR réalisé de cette série (exercise_set_feedback.rir, lot R4) — absent
+   * ou null quand l'élève ne l'a pas saisi. Jamais le RIR prescrit.
+   */
+  rir?: number | null;
+  /**
    * RPE global de l'exercice (exercise_feedback.rpe) — saisie historique
    * d'avant le RPE par série (et RPE de bloc pour le cardio). À afficher UNE
    * seule fois par exercice avec un libellé honnête (« RPE global de
@@ -1767,6 +1793,8 @@ export interface SupabaseExerciseSetFeedback {
   repsDone: string;
   /** RPE de la série (null = non saisi — tout l'historique pré-option B). */
   rpe: number | null;
+  /** RIR réalisé de la série (lot R4) — absent si non saisi ou colonne absente (base sans la migration R2). */
+  rir?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1788,6 +1816,12 @@ export interface ExerciseSetFeedbackPayload {
    * cardio n'en émet jamais, son RPE de bloc reste au niveau exercice).
    */
   rpe?: number | null;
+  /**
+   * RIR réalisé de la série (0 à 10 par pas de 0,5, lot R4). La clé n'est
+   * émise QUE si une valeur est saisie : un payload sans RIR reste
+   * identique à celui d'avant le lot R4.
+   */
+  rir?: number | null;
 }
 
 export interface ExerciseFeedbackPayload {

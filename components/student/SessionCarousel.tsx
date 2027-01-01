@@ -6,12 +6,14 @@ import { Activity, ChevronLeft, ChevronRight, Dumbbell } from "lucide-react";
 import { BLOCK_COLOR_STYLES } from "@/components/admin/blocks/block-view-model";
 import {
   aplatirEnCartes,
+  carteSuivanteApresTerminaison,
   categorieCarte,
   libelleCarte,
   type CarteSeance,
 } from "@/lib/student-session-carousel";
 import type { StudentCardioBlockView, StudentSessionBlockView } from "@/lib/student-session-blocks";
 import { normalizeColorKey } from "@/lib/training-block-editing";
+import type { ColorKey } from "@/lib/ui/color-keys";
 import type { Exercise } from "@/types";
 
 /**
@@ -53,8 +55,24 @@ export function SessionCarousel({
   renderStrengthExercise,
   renderCardioPrescription,
   renderCardioValidation,
+  exercicesTermines,
+  avancementArme = false,
 }: {
   blocks: StudentSessionBlockView[];
+  /**
+   * Lot R4 — exercices dont toutes les séries sont terminées. Quand l'exercice
+   * de la carte active y entre, le rail passe à la carte suivante : tout de
+   * suite si aucun de ses champs n'a le focus, sinon dès que le focus quitte
+   * la carte (l'élève qui tape « 8 » puis « ,5 » n'est jamais coupé).
+   * Absent : aucun passage automatique.
+   */
+  exercicesTermines?: ReadonlySet<string>;
+  /**
+   * Faux tant que la saisie n'est pas restaurée : la première valeur reçue
+   * une fois armé sert de point de départ, si bien qu'un brouillon déjà
+   * terminé ne fait jamais défiler le rail à l'ouverture.
+   */
+  avancementArme?: boolean;
   /** Identique à l'ancienne prop de `StudentSessionBlockList` — même signature, même appelant. */
   renderStrengthExercise: (exercise: Exercise, globalIndex: number) => ReactNode;
   renderCardioPrescription: (view: StudentCardioBlockView) => ReactNode;
@@ -110,15 +128,74 @@ export function SessionCarousel({
     return () => piste.removeEventListener("scroll", onScroll);
   }, [recalculer, cartes.length]);
 
-  const allerVers = useCallback((index: number) => {
+  const allerVers = useCallback((index: number, comportement: ScrollBehavior = "smooth") => {
     const piste = rail.current;
     if (!piste) return;
     const cible = piste.children[index] as HTMLElement | undefined;
     if (!cible) return;
     // On déplace le rail, JAMAIS la page : `scrollIntoView` aurait pu faire
     // défiler le document verticalement pour « bien montrer » la carte.
-    piste.scrollTo({ left: cible.offsetLeft - piste.offsetLeft, behavior: "smooth" });
+    piste.scrollTo({ left: cible.offsetLeft - piste.offsetLeft, behavior: comportement });
   }, []);
+
+  /* ── PASSAGE AUTOMATIQUE (lot R4) ─────────────────────────────────────
+   * Les valeurs lues par l'effet et par la sortie de focus vivent dans des
+   * références : l'effet ne doit se déclencher QUE sur un changement des
+   * exercices terminés, jamais sur un défilement. */
+  const actifRef = useRef(actif);
+  const cartesRef = useRef(cartes);
+  const terminesRef = useRef<ReadonlySet<string>>(exercicesTermines ?? new Set());
+  const precedents = useRef<ReadonlySet<string> | null>(null);
+  const enAttente = useRef<number | null>(null);
+  useEffect(() => {
+    actifRef.current = actif;
+    cartesRef.current = cartes;
+  });
+
+  const avancerAutomatiquement = useCallback(
+    (index: number) => {
+      // Mouvement réduit demandé : le rail saute sans glisser.
+      const reduit =
+        typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+      allerVers(index, reduit ? "auto" : "smooth");
+    },
+    [allerVers],
+  );
+
+  useEffect(() => {
+    if (!avancementArme || !exercicesTermines) {
+      precedents.current = null;
+      return;
+    }
+    terminesRef.current = exercicesTermines;
+    const avant = precedents.current ?? exercicesTermines;
+    precedents.current = exercicesTermines;
+    const cible = carteSuivanteApresTerminaison({
+      cartes: cartesRef.current,
+      actif: actifRef.current,
+      avant,
+      apres: exercicesTermines,
+    });
+    if (cible === null) return;
+    const carteActive = rail.current?.children[actifRef.current];
+    if (carteActive && typeof document !== "undefined" && carteActive.contains(document.activeElement)) {
+      enAttente.current = actifRef.current;
+      return;
+    }
+    avancerAutomatiquement(cible);
+  }, [exercicesTermines, avancementArme, avancerAutomatiquement]);
+
+  const onBlurRail = (evenement: React.FocusEvent<HTMLDivElement>) => {
+    const attente = enAttente.current;
+    if (attente === null) return;
+    const carteDom = rail.current?.children[attente];
+    if (carteDom && evenement.relatedTarget instanceof Node && carteDom.contains(evenement.relatedTarget)) return;
+    enAttente.current = null;
+    const carte = cartesRef.current[attente];
+    if (carte?.kind === "exercice" && terminesRef.current.has(carte.exercise.id) && actifRef.current === attente) {
+      if (attente + 1 < cartesRef.current.length) avancerAutomatiquement(attente + 1);
+    }
+  };
 
   /**
    * LES FLÈCHES DU CLAVIER, MAIS PAS DANS UN CHAMP.
@@ -142,7 +219,11 @@ export function SessionCarousel({
   const libelle = libelleCarte(carteActive);
 
   return (
-    <div className="flex flex-col gap-3" onKeyDown={onKeyDown}>
+    // Lot R6 : `touch-manipulation` — aucun zoom au double toucher sur le
+    // parcours (iOS zoome sur deux touchers rapprochés : la page glissait
+    // alors de côté et les cartes sortaient de l'écran). Le pincement reste
+    // possible : le zoom de l'utilisateur n'est jamais bloqué.
+    <div className="flex touch-manipulation flex-col gap-3" onKeyDown={onKeyDown}>
       <div
         ref={rail}
         // `region` + libellé : un lecteur d'écran annonce le parcours, et
@@ -150,13 +231,22 @@ export function SessionCarousel({
         role="region"
         aria-label="Parcours de la séance"
         data-rail-seance="true"
-        className="rail-seance flex items-start snap-x snap-mandatory gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-1"
+        onBlur={onBlurRail}
+        className="rail-seance flex items-start snap-x snap-mandatory gap-3 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-1"
       >
         {cartes.map((carte) => (
           <div
             key={carte.cleCarte}
             data-carte-seance={carte.kind}
-            className={`flex w-full flex-shrink-0 snap-start flex-col overflow-hidden rounded-card border-l-4 ${bordureGauche(carte)} sm:w-[85%] lg:w-[72%] lg:max-w-2xl`}
+            // Lot R6 : plus de liseré à gauche — la couleur du bloc, atténuée,
+            // fait le tour de la carte.
+            // ⚠️ `relative` : mesuré le 01/01/2027 dans Chromium (390 px,
+            // téléphone) — les textes réservés aux lecteurs d'écran
+            // (`sr-only`, en position absolue) des cartes hors écran
+            // échappaient au rail et élargissaient la PAGE (2031 px pour
+            // 390) : la page glissait de côté. Positionnée, la carte les
+            // contient et son `overflow-hidden` les coupe.
+            className={`relative flex w-full flex-shrink-0 snap-start flex-col overflow-hidden rounded-card border ${bordureCarte(carte)} sm:w-[85%] lg:w-[72%] lg:max-w-2xl`}
           >
             <BandeauBloc carte={carte} />
             {/*
@@ -198,11 +288,16 @@ export function SessionCarousel({
               `min-height:auto` annulerait `overflow-y-auto`.
             */}
             <div className="min-h-0 max-h-[calc(100svh-12rem)] flex-1 overflow-y-auto">
-              {carte.kind === "exercice"
-                ? renderStrengthExercise(carte.exercise, carte.indexGlobal)
-                : carte.kind === "cardio"
-                  ? renderCardioPrescription(carte.view)
-                  : renderCardioValidation(carte.view)}
+              {carte.kind === "exercice" ? (
+                renderStrengthExercise(carte.exercise, carte.indexGlobal)
+              ) : (
+                // Lot R6 : une seule carte cardio — la prescription, puis la
+                // réalisation du bloc, dans le même cadre.
+                <div className="flex flex-col gap-3">
+                  {renderCardioPrescription(carte.view)}
+                  {renderCardioValidation(carte.view)}
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -238,12 +333,23 @@ export function SessionCarousel({
 }
 
 /**
- * La couleur du liseré gauche d'une carte — même table et même valeur de repli
- * que le bandeau, pour que le trait et l'en-tête ne puissent jamais diverger.
+ * Lot R6 — le CADRE d'une carte : la couleur du bloc, très atténuée, sur tout
+ * le tour (plus de liseré gauche de 4 px). Même clé et même valeur de repli
+ * que le bandeau, pour que le cadre et l'en-tête ne divergent jamais.
  */
-function bordureGauche(carte: CarteSeance): string {
+const BORDURE_CARTE = {
+  gray: "border-neutral-400/25",
+  red: "border-red-500/25",
+  orange: "border-orange-500/25",
+  yellow: "border-yellow-500/25",
+  green: "border-green-500/25",
+  blue: "border-blue-500/25",
+  purple: "border-purple-500/25",
+} as const satisfies Record<ColorKey, string>;
+
+function bordureCarte(carte: CarteSeance): string {
   const estCardio = carte.kind !== "exercice";
-  return BLOCK_COLOR_STYLES[normalizeColorKey(carte.colorKey, estCardio ? "blue" : "gray")].borderLeft;
+  return BORDURE_CARTE[normalizeColorKey(carte.colorKey, estCardio ? "blue" : "gray")];
 }
 
 /**
@@ -261,7 +367,7 @@ function BandeauBloc({ carte }: { carte: CarteSeance }) {
   const couleur = BLOCK_COLOR_STYLES[normalizeColorKey(carte.colorKey, estCardio ? "blue" : "gray")];
   const Icone = estCardio ? Activity : Dumbbell;
   return (
-    <div className={`flex flex-wrap items-center gap-2 border-b border-border/60 ${couleur.softBg} px-4 py-2.5`}>
+    <div className={`flex flex-wrap items-center gap-2 border-b border-border/60 ${couleur.softBg} px-3 py-2`}>
       <span className={`h-2.5 w-2.5 flex-shrink-0 rounded-full ${couleur.dot}`} aria-hidden="true" />
       <Icone size={14} className="flex-shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="text-[11px] uppercase tracking-widest text-muted-foreground">
@@ -285,6 +391,9 @@ function BoutonRail({
 }) {
   const precedent = direction === "precedent";
   const Icone = precedent ? ChevronLeft : ChevronRight;
+  // Lot R6 : le bouton « suivant » dit aussi, en toutes lettres, le SENS de
+  // la navigation — « Suivant » puis la flèche vers la droite, du côté où
+  // arrive la carte suivante. Le précédent reste une flèche seule.
   return (
     <button
       // `type="button"` est VITAL : ce rail vit à l'intérieur du <form> de la
@@ -294,8 +403,13 @@ function BoutonRail({
       onClick={onClick}
       disabled={disabled}
       aria-label={precedent ? "Carte précédente" : "Carte suivante"}
-      className="pressable flex h-11 w-11 items-center justify-center rounded-control border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-35"
+      className={`pressable flex h-11 items-center justify-center gap-1 rounded-control border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-35 ${precedent ? "w-11" : "px-3"}`}
     >
+      {!precedent && (
+        <span aria-hidden="true" className="text-xs font-medium">
+          Suivant
+        </span>
+      )}
       <Icone size={18} aria-hidden="true" />
     </button>
   );

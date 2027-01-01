@@ -905,6 +905,51 @@ export const MIGRATION_PERF_LOT2_B =
 export const MIGRATION_PERF_LOT2_P67 =
   "20261220090000_perf_lot2_p67_predicats_aplatis_chemin_admin.sql";
 
+/**
+ * Force, lot R2 — 31/12/2026. Records de force 1RM / 5RM par élève
+ * (`student_strength_records`, ajout seulement) et RIR réalisé
+ * (`exercise_set_feedback.rir`). Retour arrière : docs/force-r2-retour-arriere.sql.
+ */
+export const MIGRATION_FORCE_R2 =
+  "20261231120000_force_records_eleve_et_rir_realise.sql";
+
+/**
+ * Force, lot R3 — 31/12/2026. Désignation explicite des mouvements SBD dans
+ * la bibliothèque (`exercise_library.mouvement_sbd`, `definir_mouvement_sbd`).
+ * Retour arrière : docs/force-r3-retour-arriere.sql.
+ */
+export const MIGRATION_FORCE_R3 =
+  "20261231130000_force_mouvements_sbd.sql";
+
+/**
+ * Force, lot R4 — 31/12/2026. Prescription d'intensité structurée sur
+ * `workout_exercises` (mode, référence, intensités, charges directes, unité)
+ * et trois fonctions remplacées pour la connaître (`save_training_session_blocks`,
+ * `provision_program_copy`, `build_prescribed_snapshot`).
+ * Retour arrière : docs/force-r4-retour-arriere.sql.
+ */
+export const MIGRATION_FORCE_R4 =
+  "20261231140000_force_prescription_intensite.sql";
+
+/**
+ * Force, lot R5 — 31/12/2026. Détection automatique des records en séance :
+ * fonction `detecter_records_retour` (SECURITY DEFINER, exécutable par
+ * service_role seul) et registre `student_strength_detections` (anti-doublons, aucun
+ * accès client). Retour arrière : docs/force-r5-retour-arriere.sql.
+ */
+export const MIGRATION_FORCE_R5 =
+  "20261231150000_force_detection_records.sql";
+
+/**
+ * Force, lot R2 — durcissement du 01/01/2027 (migration COMPLÉMENTAIRE, la
+ * migration R2 n'est pas réécrite) : suppression et vidage des records
+ * refusés hors cascade d'un élève, auteur immuable, date de réalisation
+ * future refusée, annulation d'une correction = rétablissement
+ * (`retablit_id`). Retour arrière : docs/force-r2-durcissement-retour-arriere.sql.
+ */
+export const MIGRATION_FORCE_R2_DURCISSEMENT =
+  "20270101100000_force_records_r2_durcissement.sql";
+
 export const MIGRATIONS_COURSES: readonly string[] = [
   MIGRATION_C2,
   MIGRATION_C3,
@@ -980,6 +1025,11 @@ export const MIGRATIONS_APRES_C0_1: readonly string[] = [
   MIGRATION_PERF_LOT2_E,
   MIGRATION_PERF_LOT2_B,
   MIGRATION_PERF_LOT2_P67,
+  MIGRATION_FORCE_R2,
+  MIGRATION_FORCE_R3,
+  MIGRATION_FORCE_R4,
+  MIGRATION_FORCE_R5,
+  MIGRATION_FORCE_R2_DURCISSEMENT,
 ];
 
 /**
@@ -1106,7 +1156,60 @@ export const MIGRATIONS_APRES_C0_1: readonly string[] = [
  * politiques. Inscrite en face dans `MIGRATIONS_APRES_C0_1` ;
  * `EMPREINTE_HISTORIQUE` inchangée.
  */
-export const NOMBRE_DE_MIGRATIONS = 141;
+/*
+ * ⚠️ 142 DEPUIS LE 31/12/2026 (FORCE, LOT R2) — RAISON ÉCRITE
+ * (instruction projet n° 7). La migration
+ * `20261231120000_force_records_eleve_et_rir_realise.sql` crée la table des
+ * records de force (`student_strength_records`, historique en ajout seulement,
+ * RLS élève / staff « entraînement ») et ajoute la colonne nullable
+ * `exercise_set_feedback.rir` (RIR réalisé). Aucune donnée existante n'est
+ * modifiée. NON APPLIQUÉE en Production à cette date. Inscrite en face dans
+ * `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
+ */
+/*
+ * ⚠️ 143 DEPUIS LE 31/12/2026 (FORCE, LOT R3) — RAISON ÉCRITE
+ * (instruction projet n° 7). La migration
+ * `20261231130000_force_mouvements_sbd.sql` ajoute la colonne nullable
+ * `exercise_library.mouvement_sbd` (désignation explicite, au plus un exercice
+ * global par mouvement) et la fonction `definir_mouvement_sbd` (SECURITY
+ * INVOKER). Aucune donnée existante n'est modifiée, aucune politique n'est
+ * touchée. NON APPLIQUÉE en Production à cette date. Inscrite en face dans
+ * `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
+ */
+/*
+ * ⚠️ 144 DEPUIS LE 31/12/2026 (FORCE, LOT R4) — RAISON ÉCRITE
+ * (instruction projet n° 7). La migration
+ * `20261231140000_force_prescription_intensite.sql` ajoute six colonnes
+ * nullables à `workout_exercises` (prescription d'intensité, charges
+ * directes, type de charge — contraintes CHECK), trois fonctions pures de contrôle, et remplace
+ * `save_training_session_blocks`, `provision_program_copy` et
+ * `build_prescribed_snapshot` par leur définition de Production augmentée des
+ * seules lignes R4. Aucune donnée existante n'est modifiée, aucune politique
+ * n'est touchée. NON APPLIQUÉE en Production à cette date. Inscrite en face
+ * dans `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
+ */
+/*
+ * ⚠️ 145 DEPUIS LE 31/12/2026 (FORCE, LOT R5) — RAISON ÉCRITE
+ * (instruction projet n° 7). La migration
+ * `20261231150000_force_detection_records.sql` crée le registre
+ * `student_strength_detections` (RLS active sans politique, aucun droit pour
+ * anon ni authenticated) et la fonction `detecter_records_retour` (SECURITY
+ * DEFINER, exécutable par service_role seul). La table des records du lot R2 n'est pas modifiée,
+ * aucune donnée existante n'est modifiée, aucune politique existante n'est
+ * touchée. NON APPLIQUÉE en Production à cette date. Inscrite en face dans
+ * `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
+ */
+/*
+ * ⚠️ 146 DEPUIS LE 01/01/2027 (FORCE, DURCISSEMENT R2) — RAISON ÉCRITE
+ * (instruction projet n° 7). La migration complémentaire
+ * `20270101100000_force_records_r2_durcissement.sql` corrige les écarts de
+ * l'audit R2 (suppression privilégiée, auteur, date future, rétablissement)
+ * sans réécrire la migration R2. Elle ne touche que la table des records et
+ * ses fonctions de déclencheur ; aucune donnée existante n'est modifiée.
+ * NON APPLIQUÉE en Production à cette date. Inscrite en face dans
+ * `MIGRATIONS_APRES_C0_1` ; `EMPREINTE_HISTORIQUE` inchangée.
+ */
+export const NOMBRE_DE_MIGRATIONS = 146;
 
 /**
  * L'empreinte des 79 migrations ANTÉRIEURES à C0.1, dans l'ordre.

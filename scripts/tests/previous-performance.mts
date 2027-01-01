@@ -410,7 +410,8 @@ await (async () => {
     // Grille responsive (refonte apple-ui : charge+reps côte à côte sur
     // mobile, [libellé | charge | reps | RPE] ≥ sm) et toujours de vrais
     // <input>.
-    assert.equal(html.split("sm:grid-cols-[72px_1fr_1fr_84px]").length - 1, 2, "une grille par série");
+    // ⚠️ Grille adaptée (retour de contrôle Preview du 01/01/2027 : icône de validation déplacée en fin de série (5ᵉ colonne), colonne du numéro réduite).
+    assert.equal(html.split("grid grid-cols-[1.25rem_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_1rem] gap-1.5 sm:grid-cols-[1.5rem_1fr_1fr_84px_1.25rem] sm:gap-2 items-center").length - 1, 2, "une grille par série");
     assert.equal(html.split("<input").length - 1, 7, "2 séries × 3 champs + commentaire");
     // `decimal` et non `numeric` depuis feat/nutrition-linebreaks-rpe-halves :
     // le clavier `numeric` d'iOS n'expose ni point ni virgule, ce qui rendait

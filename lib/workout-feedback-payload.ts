@@ -1,3 +1,12 @@
+import {
+  LIBELLES_SERIE_REFUSEE,
+  chargeEnregistree,
+  lireRirSaisi,
+  verifierSerieRealisee,
+  type ExigencesSerie,
+  type PrescriptionForceTexte,
+} from "@/lib/force/prescription";
+import { LIBELLES_SERIE_INCOMPLETE, motifSerieIncomplete } from "@/lib/force/etats-visuels-series";
 import { hasRealizedSetInput, parseRpeInput } from "@/lib/previous-performance";
 import { isUuid } from "@/lib/uuid";
 import type {
@@ -105,6 +114,59 @@ export interface ContexteRetour {
    * envoyer au serveur un chemin qui ne désigne rien.
    */
   cheminsVideoConnus?: readonly string[];
+  /**
+   * Exigences de chaque exercice PRESCRIT (lot R4), par `workout_exercises.id` :
+   * mode d'intensité et type de charge. Absent pour un exercice sans
+   * prescription structurée : ses séries restent acceptées comme avant.
+   *
+   * Pour un exercice prescrit, une série ENTAMÉE doit porter la charge (sauf au
+   * poids du corps ; le lest ou l'assistance pour ces types) et les
+   * répétitions, plus le RPE réalisé en mode RPE ou le RIR réalisé en mode RIR
+   * (`verifierSerieRealisee`). Une série jamais touchée n'est pas envoyée,
+   * comme aujourd'hui.
+   */
+  exigencesSeries?: Readonly<Record<string, ExigencesSerie>>;
+  /**
+   * Exigences de la COCHE (lot R6), pour CHAQUE exercice de musculation —
+   * prescrit ou non —, par `workout_exercises.id` (`exigencesDeLExercice`).
+   *
+   * Décision du propriétaire (01/01/2027) : une série entamée que la coche
+   * laisse « incomplète » n'est pas acceptée en silence à l'envoi. La même
+   * fonction (`motifSerieIncomplete`) décide pour la coche, le passage
+   * automatique et cette validation. Sert UNIQUEMENT à valider : aucune
+   * charge n'est réécrite à partir de ces exigences (la forme enregistrée
+   * reste décidée par `exigencesSeries`, comme au lot R4).
+   * Absent : validation d'avant le lot R6.
+   */
+  exigencesVisuelles?: Readonly<Record<string, ExigencesSerie>>;
+}
+
+/**
+ * Les exigences d'une séance, par exercice — seulement ceux qui portent une
+ * prescription structurée.
+ */
+export function exigencesDesExercices(
+  exercices: readonly { readonly id: string; readonly prescriptionForce?: PrescriptionForceTexte }[],
+): Record<string, ExigencesSerie> {
+  const exigences: Record<string, ExigencesSerie> = {};
+  for (const exercice of exercices) {
+    if (!exercice.prescriptionForce) continue;
+    exigences[exercice.id] = {
+      mode: exercice.prescriptionForce.mode,
+      typeCharge: exercice.prescriptionForce.typeCharge ?? "externe",
+    };
+  }
+  return exigences;
+}
+
+/**
+ * Une série a-t-elle été ENTAMÉE ? Le critère existant (`hasRealizedSetInput`),
+ * plus le RIR réalisé du lot R4. Sert à la VALIDATION des exercices prescrits :
+ * un RIR saisi seul y est refusé (charge et répétitions manquantes) au lieu
+ * de disparaître en silence.
+ */
+export function serieEntamee(set: ExerciseFeedback["sets"][number]): boolean {
+  return hasRealizedSetInput(set) || (set.rir ?? "").trim() !== "";
 }
 
 export type ResultatConstruction =
@@ -168,6 +230,66 @@ export function construireWorkoutFeedbackPayload(
     }
   }
 
+  // ── RIR RÉALISÉ PAR SÉRIE (lot R4) : même règle que le RPE ───────────
+  // « » reste `null` ; une forme hors grille arrête la construction. Le RIR
+  // prescrit n'entre jamais ici : seule la saisie de l'élève est lue.
+  const rirParSerie = new Map<string, number | null>();
+  for (const exerciseFb of Object.values(etat.exerciseFeedback)) {
+    for (const set of exerciseFb.sets) {
+      const lu = lireRirSaisi(set.rir);
+      if (!lu.ok) {
+        return {
+          ok: false,
+          erreur: `RIR invalide (série ${set.setNumber} — ${exerciseFb.exerciseName}) : de 0 à 10 par pas de 0,5, ou laisse vide.`,
+        };
+      }
+      rirParSerie.set(`${exerciseFb.exerciseId}#${set.setNumber}`, lu.rir);
+    }
+  }
+
+  // ── SÉRIES D'UN EXERCICE PRESCRIT (lot R4) ──────────────────────────
+  // Une série entamée doit être complète selon le mode : la saisie reste
+  // intacte, le message désigne la série et ce qui manque.
+  for (const exerciseFb of Object.values(etat.exerciseFeedback)) {
+    const exigences = contexte.exigencesSeries?.[exerciseFb.exerciseId];
+    if (exigences === undefined) continue;
+    for (const set of exerciseFb.sets) {
+      if (!serieEntamee(set)) continue;
+      const cle = `${exerciseFb.exerciseId}#${set.setNumber}`;
+      const verdict = verifierSerieRealisee(exigences, {
+        loadUsed: set.loadUsed,
+        repsDone: set.repsDone,
+        rpe: rpeParSerie.get(cle) ?? null,
+        rir: rirParSerie.get(cle) ?? null,
+      });
+      if (!verdict.ok) {
+        return {
+          ok: false,
+          erreur: `Série ${set.setNumber} incomplète — ${exerciseFb.exerciseName} : ${LIBELLES_SERIE_REFUSEE[verdict.motif]}.`,
+        };
+      }
+    }
+  }
+
+  // ── COHÉRENCE AVEC LA COCHE (lot R6) ────────────────────────────────
+  // Après les règles R4 (messages inchangés pour les exercices prescrits) :
+  // toute série entamée doit aussi être LISIBLE — charge numérique stricte
+  // ou format historique légitime, répétitions entières. Aucune conversion.
+  for (const exerciseFb of Object.values(etat.exerciseFeedback)) {
+    const exigences = contexte.exigencesVisuelles?.[exerciseFb.exerciseId];
+    if (exigences === undefined) continue;
+    for (const set of exerciseFb.sets) {
+      if (!serieEntamee(set)) continue;
+      const motif = motifSerieIncomplete(exigences, set);
+      if (motif !== null) {
+        return {
+          ok: false,
+          erreur: `Série ${set.setNumber} incomplète — ${exerciseFb.exerciseName} : ${LIBELLES_SERIE_INCOMPLETE[motif]}.`,
+        };
+      }
+    }
+  }
+
   const duree = analyserDuree(etat.durationMinutes);
   if (!duree.ok) {
     return {
@@ -216,12 +338,26 @@ export function construireWorkoutFeedbackPayload(
       comment: exerciseFb.comment,
       // Seules les séries réellement SAISIES partent : un repère
       // « Dernières perfs » ne vit que dans un `placeholder`.
-      sets: exerciseFb.sets.filter(hasRealizedSetInput).map((set) => ({
-        setNumber: set.setNumber,
-        loadUsed: set.loadUsed,
-        repsDone: set.repsDone,
-        rpe: rpeParSerie.get(`${exerciseFb.exerciseId}#${set.setNumber}`) ?? null,
-      })),
+      // Le filtre reste `hasRealizedSetInput` (lot R4 compris) : une série
+      // dont seul le RIR serait saisi a déjà été refusée plus haut pour un
+      // exercice en RIR (charge et répétitions exigées), et le champ RIR
+      // n'existe pas pour les autres modes.
+      sets: exerciseFb.sets.filter(hasRealizedSetInput).map((set) => {
+        const rir = rirParSerie.get(`${exerciseFb.exerciseId}#${set.setNumber}`) ?? null;
+        // Lot R4 : la charge est enregistrée dans le vocabulaire déjà lu par
+        // l'application (« Poids du corps », « +10 kg », « assistance 20 kg »).
+        // Exercice sans prescription, ou charge externe : la saisie telle quelle.
+        const typeCharge = contexte.exigencesSeries?.[exerciseFb.exerciseId]?.typeCharge ?? "externe";
+        return {
+          setNumber: set.setNumber,
+          loadUsed: chargeEnregistree(typeCharge, set.loadUsed),
+          repsDone: set.repsDone,
+          rpe: rpeParSerie.get(`${exerciseFb.exerciseId}#${set.setNumber}`) ?? null,
+          // Lot R4 : clé émise SEULEMENT si un RIR est saisi — un retour sans
+          // RIR garde exactement le corps d'avant.
+          ...(rir !== null ? { rir } : {}),
+        };
+      }),
     }))
     .filter((exerciseFb) => exerciseFb.sets.length > 0);
 

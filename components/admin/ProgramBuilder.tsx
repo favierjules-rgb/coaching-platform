@@ -7,6 +7,7 @@ import { Field, SelectField, TextareaField } from "@/components/admin/AdminFormF
 import { BannerUploadField } from "@/components/admin/BannerUploadField";
 import { CardioBlockRow } from "@/components/admin/cardio/CardioBlockRow";
 import { ExerciseSearchPicker } from "@/components/admin/ExerciseSearchPicker";
+import { PrescriptionIntensiteChamps } from "@/components/admin/force/PrescriptionIntensiteChamps";
 import { SessionTemplatePicker } from "@/components/admin/SessionTemplatePicker";
 import {
   AnalysisFilterLabel,
@@ -201,21 +202,26 @@ export function ExerciseRow({
         />
         <Field label="Repos (s)" type="number" value={String(exercise.restSeconds)} onChange={(v) => onChange({ restSeconds: Number(v) || 0 })} />
         <Field label="Tempo" value={exercise.tempo} onChange={(v) => onChange({ tempo: v })} />
-        <div>
-          <Field
-            label="RPE cible (ex : 8, 8,5 ou 8-8,5-9)"
-            value={exercise.recommendedRpe ?? ""}
-            onChange={(v) => onChange({ recommendedRpe: v })}
-          />
-          {/* Message clair si la prescription est illisible : valeur unique ou
-              séquence par série, entiers de 1 à 10 uniquement. Une valeur
-              invalide n'est JAMAIS appliquée côté élève (parse défensif). */}
-          {!parsePrescribedRpe(exercise.recommendedRpe ?? "").ok && (
-            <p role="alert" className="mt-1 text-xs text-destructive">
-              RPE cible invalide : une valeur (« 8 » ou « 8,5 ») ou une séquence par série (« 8-8,5-9 »), de 1 à 10 par pas de 0,5.
-            </p>
-          )}
-        </div>
+        {/* Le RPE cible libre disparaît dès qu'un mode d'intensité est choisi
+            (lot R4) : deux RPE prescrits pour la même série se
+            contrediraient. */}
+        {!exercise.prescriptionForce?.mode && (
+          <div>
+            <Field
+              label="RPE cible (ex : 8, 8,5 ou 8-8,5-9)"
+              value={exercise.recommendedRpe ?? ""}
+              onChange={(v) => onChange({ recommendedRpe: v })}
+            />
+            {/* Message clair si la prescription est illisible : valeur unique ou
+                séquence par série, entiers de 1 à 10 uniquement. Une valeur
+                invalide n'est JAMAIS appliquée côté élève (parse défensif). */}
+            {!parsePrescribedRpe(exercise.recommendedRpe ?? "").ok && (
+              <p role="alert" className="mt-1 text-xs text-destructive">
+                RPE cible invalide : une valeur (« 8 » ou « 8,5 ») ou une séquence par série (« 8-8,5-9 »), de 1 à 10 par pas de 0,5.
+              </p>
+            )}
+          </div>
+        )}
         <Field label="Lien vidéo" value={exercise.videoUrl} onChange={(v) => onChange({ videoUrl: v })} />
         <SelectField
           label="Groupe musculaire (analyse de charge)"
@@ -224,6 +230,7 @@ export function ExerciseRow({
           options={muscleGroupOptions}
         />
         <Field label="Notes" value={exercise.notes} onChange={(v) => onChange({ notes: v })} />
+        <PrescriptionIntensiteChamps exercise={exercise} onChange={onChange} />
       </div>
     </div>
   );

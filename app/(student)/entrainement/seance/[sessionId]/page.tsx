@@ -221,6 +221,9 @@ export default function SessionDetailPage() {
           businessDate={seance.businessDate}
           cheminsVideoConnus={cheminsVideoConnus}
           chargerRemplacants={seance.chargerRemplacants}
+          // Lot R4 : records pour les charges en pourcentage, lus en ligne
+          // ou relus du snapshot hors ligne. Absents : l'écran l'explique.
+          recordsForce={contenu.recordsForce}
         />
 
         </div>

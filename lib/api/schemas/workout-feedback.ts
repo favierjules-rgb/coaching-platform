@@ -46,6 +46,17 @@ function rpeDemiPoint(min: number, max: number) {
     });
 }
 
+/** Un RIR réalisé valide : de 0 à 10, par pas de 0,5 (lot R4). */
+function rirDemiPoint() {
+  return z
+    .number()
+    .min(0)
+    .max(10)
+    .refine(estRpeSurLaGrille, {
+      message: "Le RIR avance par pas de 0,5 (par exemple 2 ou 2,5).",
+    });
+}
+
 const setSchema = z.object({
   setNumber: z.number().int().min(1).max(50),
   loadUsed: z.string().max(200),
@@ -56,6 +67,10 @@ const setSchema = z.object({
   // bornes que le CHECK exercise_set_feedback_rpe_check (1-10), et même pas
   // de 0,5 depuis la migration 20260830090000.
   rpe: rpeDemiPoint(1, 10).nullable().optional(),
+  // RIR RÉALISÉ PAR SÉRIE (lot R4) — optionnel/null, 0 à 10 par pas de 0,5 :
+  // mêmes bornes que le CHECK `exercise_set_feedback_rir_check` (lot R2). Un
+  // payload antérieur au lot R4 n'émet pas cette clé et reste accepté.
+  rir: rirDemiPoint().nullable().optional(),
   })
   // STRICT ici AUSSI (durcissement F3). La strictesse ne portait que sur
   // l'enveloppe : une clé inconnue GLISSÉE DANS UN EXERCICE ou dans une

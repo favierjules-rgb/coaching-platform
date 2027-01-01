@@ -254,6 +254,8 @@ const harnais = {
       const styleCarte = getComputedStyle(carte);
       return {
         largeurCarte: styleCarte.borderLeftWidth,
+        largeurHaut: styleCarte.borderTopWidth,
+        couleurHaut: styleCarte.borderTopColor,
         couleurCarte: styleCarte.borderLeftColor,
         largeurBandeau: getComputedStyle(bandeau).borderLeftWidth,
         hauteurCarte: Math.round(carte.getBoundingClientRect().height),

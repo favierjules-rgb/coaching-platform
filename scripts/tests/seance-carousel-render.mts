@@ -187,6 +187,8 @@ type Harnais = {
   scrollYPage: () => number;
   lisere: () => {
     largeurCarte: string;
+    largeurHaut: string;
+    couleurHaut: string;
     couleurCarte: string;
     largeurBandeau: string;
     hauteurCarte: number;
@@ -270,16 +272,17 @@ console.log("\n── Mesuré dans Chromium (mobile 390 × 844) ──");
     );
   });
 
-  await test("CARR-03 — une carte par exercice, DEUX cartes pour le bloc cardio", async () => {
+  await test("CARR-03 — une carte par exercice, UNE carte pour le bloc cardio (lot R6)", async () => {
     const m = await mesurer(page);
-    // 3 exercices + (cardio + validation) + 2 exercices = 7 cartes.
-    assert.equal(m.nbCartes, 7, `7 cartes attendues, ${m.nbCartes} rendues`);
+    // ⚠️ ADAPTÉ AU LOT R6 (cahier des charges, § 6 : une seule carte par
+    // exercice cardio, aucune seconde carte de validation).
+    // 3 exercices + 1 carte cardio + 2 exercices = 6 cartes.
+    assert.equal(m.nbCartes, 6, `6 cartes attendues, ${m.nbCartes} rendues`);
     assert.deepEqual(m.kinds, [
       "exercice",
       "exercice",
       "exercice",
       "cardio",
-      "cardio-validation",
       "exercice",
       "exercice",
     ]);
@@ -306,7 +309,11 @@ console.log("\n── Mesuré dans Chromium (mobile 390 × 844) ──");
     assert.ok(carte, "carte 0 introuvable");
     assert.equal(carte.kind, "exercice");
     assert.ok(contient(carte.texte, "Tirage horizontal"), "le nom de l'exercice");
-    assert.ok(contient(carte.texte, "2 séries"), "la prescription");
+    // ⚠️ ADAPTÉ AU LOT R6, retour de contrôle du 01/01/2027 : « 2 séries »,
+    // les répétitions, la charge conseillée et le RPE cible sont portés par
+    // les lignes de série (placeholders), plus par le résumé.
+    assert.ok(contient(carte.texte, "de repos") && contient(carte.texte, "tempo 2-0-X-1"), "la prescription");
+    assert.ok(!contient(carte.texte, "2 séries"), "le nombre de séries se lit aux lignes");
     assert.ok(contient(carte.texte, "Retour élève"), "le bloc de saisie");
     // Charge / Reps / RPE pour chacune des 2 séries.
     const charges = carte.placeholders.filter((p) => p.startsWith("Charge"));
@@ -323,21 +330,24 @@ console.log("\n── Mesuré dans Chromium (mobile 390 × 844) ──");
     );
   });
 
-  await test("CARR-07 — la carte de VALIDATION cardio porte le formulaire du bloc", async () => {
-    const carte = await page.evaluate((h) => (window as unknown as Record<string, Harnais>)[h].contenuCarte(4), H);
+  await test("CARR-07 — la carte cardio porte la prescription ET le formulaire du bloc (lot R6)", async () => {
+    // ⚠️ ADAPTÉ AU LOT R6 (cahier des charges, § 6 : une seule carte par
+    // exercice cardio, aucune seconde carte de validation).
+    const carte = await page.evaluate((h) => (window as unknown as Record<string, Harnais>)[h].contenuCarte(3), H);
     assert.ok(carte);
-    assert.equal(carte.kind, "cardio-validation");
+    assert.equal(carte.kind, "cardio");
     assert.ok(contient(carte.texte, "Réalisation du bloc"), "le formulaire de réalisation");
     assert.ok(contient(carte.texte, "Bloc terminé"), "la case de fin de bloc");
-    // Et la carte PRÉCÉDENTE porte la prescription, pas le formulaire.
-    const prescription = await page.evaluate((h) => (window as unknown as Record<string, Harnais>)[h].contenuCarte(3), H);
-    assert.equal(prescription?.kind, "cardio");
-    assert.ok(!contient(prescription?.texte ?? "", "Réalisation du bloc"), "la prescription ne contient pas le formulaire");
+    // La carte suivante est l'exercice du bloc 3 : aucune carte de validation entre les deux.
+    const suivante = await page.evaluate((h) => (window as unknown as Record<string, Harnais>)[h].contenuCarte(4), H);
+    assert.equal(suivante?.kind, "exercice");
+    assert.ok(!contient(suivante?.texte ?? "", "Réalisation du bloc"), "la carte suivante n'est pas une validation");
   });
 
   await test("CARR-08 — chaque carte annonce son bloc", async () => {
     const c0 = await page.evaluate((h) => (window as unknown as Record<string, Harnais>)[h].contenuCarte(0), H);
-    const c5 = await page.evaluate((h) => (window as unknown as Record<string, Harnais>)[h].contenuCarte(5), H);
+    // Lot R6 : la carte cardio unique décale d'un rang — le bloc 3 commence en 4.
+    const c5 = await page.evaluate((h) => (window as unknown as Record<string, Harnais>)[h].contenuCarte(4), H);
     assert.ok((c0?.texte ?? "").toLowerCase().startsWith("bloc 1 · musculation"), `bandeau attendu, lu : « ${c0?.texte.slice(0, 40)} »`);
     assert.ok((c5?.texte ?? "").toLowerCase().startsWith("bloc 3 · musculation"), `bandeau attendu, lu : « ${c5?.texte.slice(0, 40)} »`);
   });
@@ -350,9 +360,15 @@ console.log("\n── Mesuré dans Chromium (mobile 390 × 844) ──");
      * n'en porte plus.
      */
     const liseres = await page.evaluate((h) => (window as unknown as Record<string, Harnais>)[h].lisere(), H);
-    assert.equal(liseres.length, 7);
+    // ⚠️ ADAPTÉ AU LOT R6 : une seule carte pour le bloc cardio (7 → 6 cartes).
+    assert.equal(liseres.length, 6);
     for (const [index, l] of liseres.entries()) {
-      assert.equal(l.largeurCarte, "4px", `carte ${index} : la bordure gauche doit être portée par la carte`);
+      // ⚠️ ADAPTÉ AU LOT R6, retour de contrôle du 01/01/2027 : plus de liseré
+      // gauche de 4 px — la couleur du bloc, atténuée, fait le TOUR de la
+      // carte (1 px, même couleur en haut et à gauche).
+      assert.equal(l.largeurCarte, "1px", `carte ${index} : plus de liseré épais à gauche`);
+      assert.equal(l.largeurHaut, "1px", `carte ${index} : le cadre fait le tour de la carte`);
+      assert.equal(l.couleurHaut, l.couleurCarte, `carte ${index} : même couleur sur tout le tour`);
       assert.equal(l.largeurBandeau, "0px", `carte ${index} : le bandeau ne doit plus porter de bordure gauche`);
       assert.ok(
         l.hauteurCarte > l.hauteurBandeau * 2,
@@ -450,14 +466,16 @@ console.log("\n── Mesuré dans Chromium (mobile 390 × 844) ──");
     );
     const apres = await mesurer(page);
     assert.ok(contient(apres.indicateur, "Bloc 2 · CARDIO"), `lu : « ${apres.indicateur} »`);
-    assert.ok(contient(apres.indicateur, "1 / 2"), `position dans le bloc, lu : « ${apres.indicateur} »`);
+    // ⚠️ ADAPTÉ AU LOT R6 (cahier des charges, § 6 : une seule carte par
+    // exercice cardio, aucune seconde carte de validation).
+    assert.ok(contient(apres.indicateur, "1 / 1"), `position dans le bloc, lu : « ${apres.indicateur} »`);
     await page.evaluate(
       ([h, x]) => (window as unknown as Record<string, Harnais>)[h as string].defilerVers(x as number),
       [H, avant.offsets[4]],
     );
-    const validation = await mesurer(page);
-    assert.ok(contient(validation.indicateur, "Bloc 2 · VALIDATION"), `lu : « ${validation.indicateur} »`);
-    assert.ok(contient(validation.indicateur, "2 / 2"), `lu : « ${validation.indicateur} »`);
+    const suivant = await mesurer(page);
+    assert.ok(contient(suivant.indicateur, "Bloc 3 · MUSCULATION"), `lu : « ${suivant.indicateur} »`);
+    assert.ok(contient(suivant.indicateur, "1 / 2"), `lu : « ${suivant.indicateur} »`);
     await page.evaluate(([h]) => (window as unknown as Record<string, Harnais>)[h as string].defilerVers(0), [H]);
   });
 
@@ -493,7 +511,7 @@ console.log("\n── Mesuré dans Chromium (bureau 1440 × 900) ──");
   await test("CARR-12 — sur grand écran le rail RESTE horizontal, avec un aperçu de la carte suivante", async () => {
     const m = await mesurer(page);
     assert.match(m.snapType, /mandatory/);
-    assert.equal(m.nbCartes, 7);
+    assert.equal(m.nbCartes, 6, "lot R6 : une seule carte pour le bloc cardio");
     for (const largeur of m.largeursCartes) {
       assert.ok(largeur < m.largeurRail - 40, `carte ${largeur}px / rail ${m.largeurRail}px — la suivante doit dépasser`);
       assert.ok(largeur > 320, `carte ${largeur}px : trop étroite pour être lisible`);
@@ -502,7 +520,8 @@ console.log("\n── Mesuré dans Chromium (bureau 1440 × 900) ──");
 
   await test("CARR-12 bis — sur grand écran, l'indicateur affiche AUSSI la position absolue", async () => {
     const m = await mesurer(page);
-    assert.ok(contient(m.indicateur, "Carte 1 / 7"), `lu : « ${m.indicateur} »`);
+    // ⚠️ ADAPTÉ AU LOT R6 : une seule carte pour le bloc cardio (7 → 6 cartes).
+    assert.ok(contient(m.indicateur, "Carte 1 / 6"), `lu : « ${m.indicateur} »`);
     assert.ok(contient(m.indicateur, "Bloc 1 · MUSCULATION"), `lu : « ${m.indicateur} »`);
   });
 
@@ -526,7 +545,8 @@ console.log("\n── Mesuré dans Chromium (bureau 1440 × 900) ──");
     const apres = await mesurer(page);
     assert.equal(apres.scrollLeft, 0, `le rail ne doit pas bouger pendant une saisie (scrollLeft=${apres.scrollLeft})`);
     assert.equal(await champ.inputValue(), "3456", "la valeur saisie est intacte");
-    assert.ok(m.offsets.length === 7);
+    // ⚠️ ADAPTÉ AU LOT R6 : une seule carte pour le bloc cardio (7 → 6 cartes).
+    assert.ok(m.offsets.length === 6);
   });
 
   await contexte.close();

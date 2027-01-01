@@ -1,6 +1,7 @@
 import type { AdminProgram } from "@/types";
 import { messageRefusAutorisation } from "@/lib/messages-autorisation";
 import { EchecEnregistrementGroupe } from "@/lib/supabase/training-program-save";
+import { PrescriptionForceInvalide } from "@/lib/supabase/training-session-blocks";
 
 /**
  * Orchestration PURE du flux de sauvegarde du builder de programme (Lot 3B).
@@ -92,6 +93,9 @@ export function builderSaveUserMessage(outcome: BuilderSaveOutcome): string | nu
     return "Enregistré. En revanche la synchronisation avec le serveur a échoué : resynchronise avant de modifier à nouveau.";
   }
   if (outcome.kind === "error") {
+    // Prescription d'intensité refusée avant tout envoi (lot R4) : son message
+    // nomme l'exercice et la correction attendue.
+    if (outcome.error instanceof PrescriptionForceInvalide) return outcome.error.message;
     /*
      * LES CAUSES DE LA RPC GROUPÉE D'ABORD — elles sont TYPÉES, donc fiables,
      * là où la lecture du texte de l'erreur est une heuristique.

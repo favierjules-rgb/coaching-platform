@@ -201,6 +201,9 @@ function toEleveExercise(exercise: AdminWorkoutSession["exercises"][number]): Ex
     // la dernière performance (le chemin blocks[] la transporte déjà via
     // AdminExercise ; ce chemin legacy la perdait).
     libraryExerciseId: exercise.libraryExerciseId ?? null,
+    // Prescription d'intensité (lot R4) — propagée telle quelle, absente si
+    // l'exercice n'en porte pas.
+    ...(exercise.prescriptionForce ? { prescriptionForce: exercise.prescriptionForce } : {}),
   };
 }
 

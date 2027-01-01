@@ -148,6 +148,9 @@ function mapExerciseSetFeedbackRow(row: ExerciseSetFeedbackRow): SupabaseExercis
     loadUsed: row.load_used,
     repsDone: row.reps_done,
     rpe: row.rpe ?? null,
+    // Lot R4 : clé posée seulement quand un RIR est enregistré. Avant la
+    // migration R2, la colonne n'existe pas et la ligne reste celle d'avant.
+    ...(row.rir != null ? { rir: row.rir } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -214,6 +217,8 @@ function toAdminStudentFeedback(
         // chaque série : il est exposé séparément (exerciseRpe) pour être
         // affiché UNE fois, avec un libellé honnête.
         rpe: set.rpe,
+        // RIR réalisé (lot R4) — jamais le RIR prescrit.
+        ...(set.rir != null ? { rir: set.rir } : {}),
         exerciseRpe: exercise.rpe,
         comment: exercise.comment,
         // Remplacement (F3) : `exerciseName` reste le PRESCRIT, ce champ
@@ -1038,6 +1043,11 @@ async function ecrireExercicesEtRendre(
         // moyenné. Le cardio n'émet pas cette clé (rpe de bloc au niveau
         // exercice, inchangé).
         rpe: set.rpe ?? null,
+        // RIR RÉALISÉ (lot R4, colonne `rir` du lot R2) — clé écrite
+        // SEULEMENT quand l'élève l'a saisi. Une série sans RIR produit
+        // exactement l'insertion d'avant, ce qui garde l'enregistrement
+        // possible sur une base où la migration R2 n'est pas appliquée.
+        ...(set.rir != null ? { rir: set.rir } : {}),
       })),
     );
     devWarn("saveWorkoutFeedback (sets insert)", setsError);
@@ -1049,6 +1059,7 @@ async function ecrireExercicesEtRendre(
         loadUsed: set.loadUsed,
         repsDone: set.repsDone,
         rpe: set.rpe ?? null,
+        ...(set.rir != null ? { rir: set.rir } : {}),
         exerciseRpe: exercise.rpe,
         comment: exercise.comment,
         substituteExerciseName: exerciseRow.substitute_exercise_name,

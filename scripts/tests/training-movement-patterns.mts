@@ -108,12 +108,18 @@ const MIGRATION_REPONSE_VIDEO = lire("../../supabase/migrations/20260827090000_c
  * exactement le mécanisme d'extension décrit ci-dessus.
  */
 const MIGRATION_PRESENTIEL = lire("../../supabase/migrations/20261102090000_mode_presentiel_tracabilite.sql");
+/**
+ * Et le RIR réalisé (force, lot R2) : `exercise_set_feedback.rir`, classée
+ * dans la migration qui l'ajoute — même mécanisme d'extension.
+ */
+const MIGRATION_FORCE_R2 = lire("../../supabase/migrations/20261231120000_force_records_eleve_et_rir_realise.sql");
 const MATRICE = [
   MIGRATION_AUTORITAIRE,
   MIGRATION_METADONNEES,
   MIGRATION_VIDEO,
   MIGRATION_REPONSE_VIDEO,
   MIGRATION_PRESENTIEL,
+  MIGRATION_FORCE_R2,
 ].join("\n");
 const COUCHE_ECRITURE = lire("../../lib/supabase/workout-feedback.ts");
 const CHECKLIST = lire("../../supabase/tests/training_movement_patterns_checklist.sql");

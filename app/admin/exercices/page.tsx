@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Library } from "lucide-react";
 
 import { ExerciseLibraryManager } from "@/components/admin/ExerciseLibraryManager";
+import { MouvementsSbdPanel } from "@/components/admin/force/MouvementsSbdPanel";
 import { Loader } from "@/components/ui/Loader";
 import { useAdminData } from "@/hooks/useAdminData";
 import { useSupabaseExerciseLibrary } from "@/hooks/useSupabaseExerciseLibrary";
@@ -128,6 +129,9 @@ export default function AdminExercicesPage() {
           {!isLibrarySupabaseActive && exerciseLibrary.length > 0 ? " (démo)" : ""}.
         </p>
       </div>
+
+      {/* MOUVEMENTS SBD (lot R3) : désignation explicite, sous Supabase seulement. */}
+      {isLibrarySupabaseActive && <MouvementsSbdPanel />}
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <select

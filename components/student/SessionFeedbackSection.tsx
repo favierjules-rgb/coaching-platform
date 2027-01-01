@@ -5,12 +5,32 @@ import { resolvePrescription } from "@/lib/workout-history";
 import {
   analyserDuree,
   construireWorkoutFeedbackPayload,
+  exigencesDesExercices,
   corpsPourServeur,
 } from "@/lib/workout-feedback-payload";
 import { choisirOrigineFormulaire } from "@/lib/offline/priorite-etat";
 import { soumettreRetour } from "@/lib/offline/soumission";
 import { BandeauPresentiel } from "@/components/admin/presentiel/BandeauPresentiel";
 import { useBrouillonSeance } from "@/hooks/useBrouillonSeance";
+import { useRecordsPrescription } from "@/hooks/useRecordsPrescription";
+import { RecordsDetectesRetour } from "@/components/force/RecordsDetectesRetour";
+import { isUuid } from "@/lib/uuid";
+import { nomsDesExercicesDuRetour } from "@/lib/force/detection";
+import { lireRirSaisi, type ExigencesSerie } from "@/lib/force/prescription";
+import {
+  LIBELLES_SERIE_INCOMPLETE,
+  etatsVisuelsSeries,
+  exerciceTermineVisuel,
+  motifSerieIncomplete,
+  type EtatVisuelSerie,
+} from "@/lib/force/etats-visuels-series";
+import {
+  exigencesDeLExercice,
+  prescriptionAffichee,
+  seanceAvecPourcentage,
+  type PrescriptionExerciceAffichee,
+  type RecordsPourPrescription,
+} from "@/lib/force/prescription-seance";
 import { useSynchronisation } from "@/hooks/useSynchronisation";
 import type { DepotOffline } from "@/lib/offline/depot";
 import type { Transport } from "@/lib/offline/synchronisateur";
@@ -41,6 +61,7 @@ import { TrainingStatCards } from "@/components/shared/TrainingMetricsSummary";
 import { useAdminData } from "@/hooks/useAdminData";
 import { useSupabaseWorkoutFeedback } from "@/hooks/useSupabaseWorkoutFeedback";
 import { CardioBlockFeedbackForm } from "@/components/student/CardioBlockFeedbackForm";
+import { detailCardio } from "@/lib/cardio-series";
 import {
   PAIN_LEVELS,
   cardioBlockPrescribedSnapshot,
@@ -52,6 +73,7 @@ import {
   parseCardioResults,
   realizedFromDraft,
   serializeCardioBlockResult,
+  depassementEnveloppeCardio,
   type CardioBlockDraft,
   type CardioBlockResult,
   type PainLevel,
@@ -357,6 +379,13 @@ interface SessionFeedbackSectionProps {
    * harnais injecte un transport qu'il pilote.
    */
   transport?: Transport;
+  /**
+   * Records de l'élève pour les charges prescrites en pourcentage (lot R4).
+   * Fournis par le parcours élève (en ligne, ou depuis le snapshot hors
+   * ligne). Absents : lus en ligne si la séance en a besoin (mode
+   * présentiel), sinon l'écran explique pourquoi aucune charge n'est calculée.
+   */
+  recordsForce?: RecordsPourPrescription;
 }
 
 /**
@@ -388,6 +417,7 @@ export function SessionFeedbackSection({
   chargerRemplacants,
   depot,
   transport,
+  recordsForce,
 }: SessionFeedbackSectionProps) {
   const horsLigne = source === "offline";
   /*
@@ -553,6 +583,30 @@ export function SessionFeedbackSection({
    * jour, aucun repli chronologique) : les deux niveaux ne doivent jamais
    * comparer à deux séances différentes.
    */
+  /* ══════════════════════════════════════════════════════════════════════
+   * PRESCRIPTION D'INTENSITÉ (lot R4) — formulée, jamais recalculée ici
+   * ══════════════════════════════════════════════════════════════════════
+   * `prescriptionAffichee` délègue le calcul aux fonctions du lot R1. La
+   * date est celle de la SÉANCE : un record saisi après elle ne compte pas.
+   * Un exercice sans prescription structurée n'entre pas dans la table : sa
+   * carte reste celle d'avant.
+   */
+  const recordsPrescription = useRecordsPrescription({
+    studentId,
+    fournis: recordsForce,
+    actif: seanceAvecPourcentage(strengthExercises),
+    horsLigne,
+  });
+  const prescriptionsParExercice = useMemo(() => {
+    const table = new Map<string, PrescriptionExerciceAffichee>();
+    for (const exercise of strengthExercises) {
+      const affichee = prescriptionAffichee(exercise, recordsPrescription, businessDate);
+      if (affichee) table.set(exercise.id, affichee);
+    }
+    return table;
+  }, [strengthExercises, recordsPrescription, businessDate]);
+
+
   const comparaisonsParExercice = useMemo(() => {
     const table = new Map<string, ContexteComparaison>();
     for (const exercise of strengthExercises) {
@@ -568,6 +622,56 @@ export function SessionFeedbackSection({
   const [exerciseFeedback, setExerciseFeedback] = useState(() =>
     buildInitialFeedback(strengthExercises, studentId, sessionId),
   );
+
+  /* ══════════════════════════════════════════════════════════════════════
+   * ÉTAT VISUEL DES SÉRIES (lot R4) — déduit de la saisie, jamais validé à la main
+   * ══════════════════════════════════════════════════════════════════════
+   * Une série est TERMINÉE dès que ses champs obligatoires sont renseignés
+   * (`etatSerie`, resserré par `etatsVisuelsSeries` au lot R6) ; un exercice dont toutes les séries le sont fait passer le
+   * rail à la carte suivante. Rien n'est enregistré ici : l'envoi reste celui
+   * de la séance.
+   */
+  const exigencesParExercice = useMemo(() => {
+    const table = new Map<string, ExigencesSerie>();
+    for (const exercise of strengthExercises) table.set(exercise.id, exigencesDeLExercice(exercise));
+    return table;
+  }, [strengthExercises]);
+  // Lot R6 : `etatsVisuelsSeries` resserre l'état R4 (une valeur illisible ne
+  // coche jamais) et désigne la série dorée. Le passage automatique suit la
+  // même règle : une carte ne part que si toutes ses séries sont cochées.
+  const etatsParExercice = useMemo(() => {
+    const table = new Map<string, EtatVisuelSerie[]>();
+    for (const [id, exigences] of exigencesParExercice) {
+      const saisie = exerciseFeedback[id];
+      if (saisie) table.set(id, etatsVisuelsSeries(exigences, saisie.sets));
+    }
+    return table;
+  }, [exigencesParExercice, exerciseFeedback]);
+  // Lot R6 : le motif d'une série grise, affiché sous la série — la même
+  // fonction que la validation finale, donc le même message.
+  const motifsParExercice = useMemo(() => {
+    const table = new Map<string, (string | null)[]>();
+    for (const [id, exigences] of exigencesParExercice) {
+      const saisie = exerciseFeedback[id];
+      if (!saisie) continue;
+      table.set(
+        id,
+        saisie.sets.map((set) => {
+          const motif = motifSerieIncomplete(exigences, set);
+          return motif === null ? null : LIBELLES_SERIE_INCOMPLETE[motif];
+        }),
+      );
+    }
+    return table;
+  }, [exigencesParExercice, exerciseFeedback]);
+  const exercicesTermines = useMemo(() => {
+    const termines = new Set<string>();
+    for (const [id, exigences] of exigencesParExercice) {
+      const saisie = exerciseFeedback[id];
+      if (saisie && exerciceTermineVisuel(exigences, saisie.sets)) termines.add(id);
+    }
+    return termines;
+  }, [exigencesParExercice, exerciseFeedback]);
   // REMPLACEMENTS (F3) — indexés par `exercise.id`, c'est-à-dire
   // `workout_exercises.id`. Cet état ne touche JAMAIS `exerciseFeedback` :
   // la structure prescrite (séries, reps, RPE cible) reste intacte, seuls le
@@ -871,7 +975,7 @@ export function SessionFeedbackSection({
   function handleSetChange(
     exerciseId: string,
     setNumber: number,
-    field: "loadUsed" | "repsDone" | "rpe",
+    field: "loadUsed" | "repsDone" | "rpe" | "rir",
     value: string,
   ) {
     setExerciseFeedback((prev) => ({
@@ -921,7 +1025,15 @@ export function SessionFeedbackSection({
           prescribed: cardioBlockPrescribedSnapshot(item.view, referencesEleve, reglagesZonesEleve),
           ...conversion.realized,
         };
-        cardioPayloads.push(serializeCardioBlockResult(result));
+        const entree = serializeCardioBlockResult(result);
+        // Protection du 01/01/2027 : l'enveloppe trop longue est signalée
+        // sous SON bloc et bloque l'envoi, au lieu d'un refus de la route.
+        const depassement = depassementEnveloppeCardio(entree);
+        if (depassement) {
+          nextErrors[item.view.id] = depassement;
+          continue;
+        }
+        cardioPayloads.push(entree);
       }
       setBlockErrors(nextErrors);
       if (Object.keys(nextErrors).length > 0) {
@@ -962,6 +1074,12 @@ export function SessionFeedbackSection({
         performedAt: businessDate ?? new Date().toISOString().slice(0, 10),
         horsLigne,
         cheminsVideoConnus,
+        // Lot R4 : la prescription de chaque exercice décide des champs
+        // exigés pour une série entamée (charge selon le type, RPE en mode
+        // RPE, RIR en mode RIR).
+        exigencesSeries: exigencesDesExercices(strengthExercises),
+        // Lot R6 : la validation finale applique la règle de la coche.
+        exigencesVisuelles: Object.fromEntries(exigencesParExercice),
       },
     );
     if (!construction.ok) {
@@ -979,6 +1097,14 @@ export function SessionFeedbackSection({
       for (const set of exerciseFb.sets) {
         const parsed = parseRpeInput(set.rpe);
         rpeParSerie.set(`${exerciseFb.exerciseId}#${set.setNumber}`, parsed.ok ? parsed.rpe : null);
+      }
+    }
+    // Même relecture pour le RIR réalisé (lot R4) : seules les valeurs saisies y entrent.
+    const rirParSerie = new Map<string, number | null>();
+    for (const exerciseFb of Object.values(exerciseFeedback)) {
+      for (const set of exerciseFb.sets) {
+        const lu = lireRirSaisi(set.rir);
+        if (lu.ok && lu.rir !== null) rirParSerie.set(`${exerciseFb.exerciseId}#${set.setNumber}`, lu.rir);
       }
     }
 
@@ -1072,6 +1198,9 @@ export function SessionFeedbackSection({
               repsDone: set.repsDone,
               // Option B : RPE de LA série (jamais un global recopié).
               rpe: rpeParSerie.get(`${exerciseFb.exerciseId}#${set.setNumber}`) ?? null,
+              ...(rirParSerie.has(`${exerciseFb.exerciseId}#${set.setNumber}`)
+                ? { rir: rirParSerie.get(`${exerciseFb.exerciseId}#${set.setNumber}`) ?? null }
+                : {}),
               exerciseRpe: null,
               comment: exerciseFb.comment,
             })),
@@ -1206,6 +1335,9 @@ export function SessionFeedbackSection({
                 loadUsed: entrée.loadUsed,
                 repsDone: entrée.repsDone,
                 rpe: entrée.rpe != null ? String(entrée.rpe) : "",
+                // Lot R4 : le RIR réalisé enregistré revient dans son champ —
+                // clé posée seulement s'il existe, la série reste sinon celle d'avant.
+                ...(entrée.rir != null ? { rir: String(entrée.rir) } : {}),
               }
             : set;
         });
@@ -1308,6 +1440,17 @@ export function SessionFeedbackSection({
             />
           )}
         </SessionCompletionCard>
+        {/* Lot R5 — records détectés depuis ce retour, côté serveur, après
+            l'enregistrement. Lecture seule ; rien n'est rendu s'il n'y en a
+            aucun, et le récapitulatif reste celui d'avant. */}
+        {supabaseFeedback.active && !horsLigne && isUuid(existingFeedback.id) && (
+          <RecordsDetectesRetour
+            workoutFeedbackId={existingFeedback.id}
+            noms={nomsDesExercicesDuRetour(existingFeedback, strengthExercises)}
+            lienProfil={presentiel ? `/admin/eleves/${studentId}` : "/profil"}
+            libelleLien={presentiel ? "Voir les records de l'élève" : "Voir mes records"}
+          />
+        )}
 
         {prescription.source === "snapshot" && prescription.snapshot && (
           <div className="rounded-card border border-border bg-card p-6 shadow-soft">
@@ -1440,7 +1583,9 @@ export function SessionFeedbackSection({
   return (
     // Refonte apple-ui : formulaire recentré dans une colonne principale à
     // largeur maximale cohérente (grand écran) — purement visuel.
-    <form onSubmit={handleSubmit} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    // Lot R6 : `touch-manipulation` sur tout le formulaire de séance — pas de
+    // zoom au double toucher pendant la saisie (le pincement reste permis).
+    <form onSubmit={handleSubmit} className="mx-auto flex w-full max-w-3xl touch-manipulation flex-col gap-6">
       {/* ⚠️ RENDU ICI, ET PAS DANS LA PAGE. Le bandeau affiche l'état du
           brouillon et porte son effacement : ces deux choses vivent dans ce
           composant, et les remonter à la page aurait demandé d'exposer le
@@ -1493,6 +1638,8 @@ export function SessionFeedbackSection({
       <div data-guide="seance-blocs">
         <SessionCarousel
         blocks={blockViews}
+        exercicesTermines={exercicesTermines}
+        avancementArme={hydrate}
         renderStrengthExercise={(exercise, index) => (
           <ExerciseFeedbackCard
             exercise={exercise}
@@ -1501,6 +1648,9 @@ export function SessionFeedbackSection({
             previous={findPreviousPerformance(previousIndex, exercise)}
             indicateurs={indicateursParExercice.get(exercise.id) ?? null}
             comparaison={comparaisonsParExercice.get(exercise.id) ?? null}
+            prescriptionForce={prescriptionsParExercice.get(exercise.id) ?? null}
+            etatsSeries={etatsParExercice.get(exercise.id) ?? null}
+            motifsSeries={motifsParExercice.get(exercise.id) ?? null}
             onSetChange={(setNumber, field, value) => handleSetChange(exercise.id, setNumber, field, value)}
             onCommentChange={(value) => handleCommentChange(exercise.id, value)}
             substitute={substitutions[exercise.id] ?? null}
@@ -1535,7 +1685,9 @@ export function SessionFeedbackSection({
           />
         )}
         renderCardioPrescription={(block) => (
-          <StudentCardioBlockCard block={block} references={referencesEleve} reglagesZones={reglagesZonesEleve} />
+          // Lot R6 : dans le parcours, le bandeau de la carte nomme déjà le
+          // bloc — la prescription ne répète ni le titre ni son cadre.
+          <StudentCardioBlockCard block={block} references={referencesEleve} reglagesZones={reglagesZonesEleve} dansParcours />
         )}
         // La validation d'un bloc cardio est une CARTE DU PARCOURS, plus un
         // pied de page sous la séance entière. Le formulaire est le même,
@@ -1552,6 +1704,9 @@ export function SessionFeedbackSection({
               draft={draftFor(block.id)}
               error={blockErrors[block.id] ?? null}
               onChange={(next) => patchBlockDraft(block.id, next)}
+              dansParcours
+              // Lot R7 : lignes de réalisation DÉRIVÉES des segments du bloc.
+              detail={detailCardio(block)}
             />
           );
         }}

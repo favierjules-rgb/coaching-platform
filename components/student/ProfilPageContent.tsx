@@ -18,6 +18,7 @@ import { WeightEvolutionCard } from "@/components/student/WeightEvolutionCard";
 import { SectionIndisponible } from "@/components/pwa/SectionIndisponible";
 import { useEnregistrerActualisation } from "@/components/pwa/TirerPourActualiser";
 import { NotificationsSection } from "@/components/student/NotificationsSection";
+import { RecordsForceSection } from "@/components/force/RecordsForceSection";
 import { useEtatOfflineEleve } from "@/hooks/useEtatOfflineEleve";
 import { useStudentProfile, type StudentProfileState } from "@/hooks/useStudentProfile";
 import { useSupabaseStudentProfile } from "@/hooks/useSupabaseStudentProfile";
@@ -288,6 +289,16 @@ export function ProfilPageContent({ studentId, seed, demonstration }: ProfilPage
           onSave={updateMeasurements}
         />
       </div>
+
+      {/* RECORDS DE FORCE (lot R3) — sous Supabase seulement : l'élève saisit,
+          corrige et annule ses records, y compris ceux saisis par son coach.
+          L'identifiant est résolu depuis le compte connecté (le `studentId`
+          de cette page est celui de la démonstration). */}
+      {useSupabase && (
+        <div className="mb-6">
+          <RecordsForceSection studentId={null} source="eleve" peutEcrire />
+        </div>
+      )}
 
       {/* ══════════════════════════════════════════════════════════════════
           LES QUATRE BLOCS DU PROFIL — DEUX SOURCES, JAMAIS DE MÉLANGE (P8)

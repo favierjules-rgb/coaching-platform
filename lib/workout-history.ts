@@ -36,6 +36,17 @@ export interface SnapshotExercise {
   restSeconds: number | null;
   tempo: string | null;
   notes: string | null;
+  /**
+   * Prescription d'intensité (lot R4) — clés ADDITIVES, présentes seulement
+   * quand l'exercice en portait une (`jsonb_strip_nulls` côté SQL). Absentes
+   * de tous les snapshots antérieurs.
+   */
+  intensiteMode?: "pourcentage" | "rpe" | "rir";
+  intensiteReference?: "1rm_reel" | "1rm_estime" | "5rm";
+  intensiteValeurs?: number[];
+  chargesDirectesKg?: number[];
+  chargeUnite?: "totale" | "par_haltere";
+  typeCharge?: "poids_du_corps" | "lest" | "assistance";
 }
 
 export interface SnapshotBlock {
@@ -82,6 +93,12 @@ export interface SnapshotExerciseRow {
   rest_seconds: number | null;
   tempo: string | null;
   notes: string | null;
+  intensite_mode?: "pourcentage" | "rpe" | "rir" | null;
+  intensite_reference?: "1rm_reel" | "1rm_estime" | "5rm" | null;
+  intensite_valeurs?: number[] | null;
+  charges_directes_kg?: number[] | null;
+  charge_unite?: "totale" | "par_haltere" | null;
+  type_charge?: "poids_du_corps" | "lest" | "assistance" | null;
 }
 
 /**
@@ -123,6 +140,14 @@ export function buildPrescribedSnapshot(
           restSeconds: exercise.rest_seconds ?? null,
           tempo: exercise.tempo ?? null,
           notes: exercise.notes ?? null,
+          // Lot R4 : mêmes clés que `build_prescribed_snapshot`, posées
+          // seulement quand elles portent une valeur.
+          ...(exercise.intensite_mode ? { intensiteMode: exercise.intensite_mode } : {}),
+          ...(exercise.intensite_reference ? { intensiteReference: exercise.intensite_reference } : {}),
+          ...(exercise.intensite_valeurs ? { intensiteValeurs: exercise.intensite_valeurs } : {}),
+          ...(exercise.charges_directes_kg ? { chargesDirectesKg: exercise.charges_directes_kg } : {}),
+          ...(exercise.charge_unite ? { chargeUnite: exercise.charge_unite } : {}),
+          ...(exercise.type_charge ? { typeCharge: exercise.type_charge } : {}),
         })),
     }));
 

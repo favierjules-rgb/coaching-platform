@@ -92,17 +92,18 @@ await (async () => {
     const html = rendreCarte({});
     assert.equal(html.split("Dernières perfs").length - 1, 0);
     // SSR : React insère un nœud-commentaire entre « Série » et le numéro.
-    assert.ok(html.includes("Retour élève") && /Série (<!-- -->)?1/.test(html));
+    // ⚠️ ADAPTÉ AU LOT R6, retour de contrôle du 01/01/2027 : le numéro seul à l'écran (« 1 », « 2 »…), « Série » conservé pour les lecteurs d'écran.
+    assert.ok(html.includes("Retour élève") && /<span class="sr-only">Série <\/span>(<!-- -->)?1/.test(html));
     assert.ok(html.includes("rounded-card") && html.includes("shadow-soft"), "surface arrondie, ombre légère");
   });
 
   await test("2. historique complet : une ligne « Dernières perfs » par série, alignée sur le groupe de champs", () => {
     const html = rendreCarte({ previous: historiqueComplet });
     assert.equal(html.split("Dernières perfs").length - 1, 3, "une ligne par série");
-    // Alignement : la ligne saute la colonne libellé et se centre au-dessus
-    // des champs (≥ sm) — structure [72px | 1fr] + sm:text-center.
-    assert.equal(html.split("sm:grid-cols-[72px_1fr]").length - 1, 3);
-    assert.equal(html.split("sm:text-center").length - 1, 3);
+    // ⚠️ Adapté (retour de contrôle Preview du 01/01/2027 : icône de validation déplacée en fin de série (5ᵉ colonne), colonne du numéro réduite ; repère passé SOUS la série) : la ligne reprend
+    // les colonnes de la série, saute le numéro et se centre sur les trois
+    // champs, à toutes les largeurs.
+    assert.equal(html.split('class="col-span-3 col-start-2 block min-w-0 text-center text-xs leading-snug text-muted-foreground/70"').length - 1, 3);
     assert.ok(html.includes("32 × 10 · RPE 8") && html.includes("32 × 10 · RPE 9"), "chaque série garde SA valeur");
   });
 
@@ -133,7 +134,8 @@ await (async () => {
 
   await test("7. quatre séries et plus : structure stable, une grille par série", () => {
     const html = rendreCarte({ sets: 5 });
-    assert.equal(html.split("sm:grid-cols-[72px_1fr_1fr_84px]").length - 1, 5);
+    // ⚠️ Grille adaptée (retour de contrôle Preview du 01/01/2027 : icône de validation déplacée en fin de série (5ᵉ colonne), colonne du numéro réduite).
+    assert.equal(html.split("grid grid-cols-[1.25rem_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_1rem] gap-1.5 sm:grid-cols-[1.5rem_1fr_1fr_84px_1.25rem] sm:gap-2 items-center").length - 1, 5);
     assert.equal(html.split("<input").length - 1, 16, "5 séries × 3 champs + commentaire");
   });
 
@@ -187,14 +189,21 @@ await (async () => {
     // Aucune largeur fixe en px sur les champs ; tout est en fractions/min-w-0.
     assert.ok(!/w-\[\d+px\]/.test(sourceCarte), "aucune largeur px figée");
     assert.equal(html.split("min-w-0").length - 1 >= 7, true, "champs et textes rétrécissables");
-    // Mobile : libellé pleine largeur, charge+reps côte à côte, RPE pleine largeur.
-    assert.equal(html.split("grid-cols-2").length - 1, 3);
-    assert.equal(html.split("col-span-2").length - 1, 6, "libellé + RPE en pleine largeur sur mobile, par série");
+    // ⚠️ ADAPTÉ AU LOT R6 (cahier des charges, § 3 : « chaque série possède sa
+    // propre ligne compacte »). Avant R6 : libellé pleine largeur, charge+reps
+    // côte à côte, RPE pleine largeur (grid-cols-2 ×3, col-span-2 ×6).
+    // Mobile R6 : UNE ligne par série — libellé, charge, reps, RPE — et plus
+    // aucune cellule étirée sur deux colonnes.
+    // ⚠️ Grille adaptée (retour de contrôle Preview du 01/01/2027 : icône de validation déplacée en fin de série (5ᵉ colonne), colonne du numéro réduite).
+    assert.equal(html.split("grid grid-cols-[1.25rem_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_1rem] gap-1.5 sm:grid-cols-[1.5rem_1fr_1fr_84px_1.25rem] sm:gap-2 items-center").length - 1, 3, "une grille d'une ligne par série");
+    assert.equal(html.split("grid-cols-2").length - 1, 0, "plus de grille mobile sur deux colonnes");
+    assert.equal(html.split("col-span-2").length - 1, 0, "aucune cellule en pleine largeur sur mobile");
   });
 
   await test("16-18. tablette et desktop (768/1024/1440) : colonne principale et grille 4 colonnes", () => {
     const html = rendreCarte({});
-    assert.ok(html.includes("sm:grid-cols-[72px_1fr_1fr_84px]"), "≥ sm : [libellé | charge | reps | RPE étroit]");
+    // ⚠️ Adapté (retour de contrôle Preview du 01/01/2027 : icône de validation déplacée en fin de série (5ᵉ colonne), colonne du numéro réduite).
+    assert.ok(html.includes("sm:grid-cols-[1.5rem_1fr_1fr_84px_1.25rem]"), "≥ sm : [numéro | charge | reps | RPE étroit | icône]");
     const section = sansCommentaires(sourceSection);
     assert.equal(section.split("max-w-3xl").length - 1, 2, "formulaire ET récapitulatif recentrés");
     assert.ok(sansCommentaires(sourceShell).includes("max-w-5xl"), "contenu global borné sur grand écran");

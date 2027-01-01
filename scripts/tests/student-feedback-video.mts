@@ -810,9 +810,15 @@ await test("F5. la carte n'affiche le champ que sur le chemin RÉEL", () => {
   );
   assert.ok(reel.includes("Importer une vidéo"), "le champ doit apparaître sur le chemin réel");
   // La prescription reste affichée à l'identique dans les deux cas.
+  // ⚠️ ADAPTÉ AU LOT R6, retour de contrôle du 01/01/2027 : le résumé sous le titre ne répète plus ce que les séries affichent déjà (placeholders).
+  // Avant : « RPE cible 8 » au résumé. Désormais « RPE 8 » sur la série
+  // (une seule ligne saisie ici) ; « 3 séries » reste au résumé, puisque les
+  // lignes affichées ne le disent pas.
+  const resume = (html: string) => html.match(/data-guide="seance-prescription"[^>]*>([^<]*)</)?.[1] ?? null;
+  assert.ok(resume(mock) !== null && resume(mock) === resume(reel), "même résumé sur les deux chemins");
   for (const html of [mock, reel]) {
     assert.match(html, /3 séries/);
-    assert.match(html, /RPE cible 8/);
+    assert.ok(!html.includes("RPE cible 8") && html.includes('placeholder="RPE 8"'), "RPE cible 8 porté par la série");
   }
 });
 
